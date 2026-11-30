@@ -64,7 +64,7 @@ fun HomeCrewSetupFlow(
     var defaultMember by rememberSaveable { mutableStateOf("나") }
     var memberInput by rememberSaveable { mutableStateOf("") }
     var editingIndex by rememberSaveable { mutableStateOf(-1) }
-    var selectedIds by rememberSaveable { mutableStateOf(suggestedTemplateIds) }
+    var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     val goBack: () -> Unit = {

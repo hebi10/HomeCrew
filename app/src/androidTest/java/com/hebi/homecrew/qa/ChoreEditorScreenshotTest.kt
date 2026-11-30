@@ -171,6 +171,8 @@ class ChoreEditorScreenshotTest {
             press("시작하기")
             press("다음")
             press("다음")
+            val template = device.wait(Until.findObject(By.textContains("설거지")), 8_000)
+            requireNotNull(template) { "편집 QA에 필요한 설거지 템플릿을 찾지 못했습니다." }.click()
             press("선택한 집안일로 시작")
         }
         awaitScreen("우리 집")

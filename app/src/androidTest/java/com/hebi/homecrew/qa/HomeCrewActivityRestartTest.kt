@@ -33,7 +33,6 @@ import com.hebi.homecrew.ui.screens.ChoreRepeat
 import com.hebi.homecrew.ui.screens.ChoreRepeatMode
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import com.hebi.homecrew.ui.setup.LocalHouseholdStore
-import com.hebi.homecrew.ui.setup.suggestedTemplateIds
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -149,7 +148,7 @@ class HomeCrewActivityRestartTest {
             homeName = "우리 집",
             members = listOf("나", "지민"),
             defaultMember = "나",
-            selectedTemplateIds = suggestedTemplateIds
+            selectedTemplateIds = emptyList()
         )
         val base = if (seeded.members.size == 1) {
             seeded.copy(members = seeded.members + "QA보조")
@@ -248,7 +247,7 @@ class HomeCrewActivityRestartTest {
             homeName = "우리 집",
             members = listOf("나", "지민"),
             defaultMember = "나",
-            selectedTemplateIds = suggestedTemplateIds
+            selectedTemplateIds = emptyList()
         )
         assertTrue(store.save(household))
 
