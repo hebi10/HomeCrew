@@ -1,6 +1,17 @@
 package com.hebi.homecrew.qa
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,22 +19,30 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.hebi.homecrew.MainActivity
+import com.hebi.homecrew.data.auth.HomeCrewAuthSession
+import com.hebi.homecrew.data.auth.HomeCrewAuthUser
 import com.hebi.homecrew.data.cloud.*
+import com.hebi.homecrew.ui.screens.HomeCrewAccountContent
 import com.hebi.homecrew.ui.screens.HomeCrewSharedHouseholdsDialog
+import com.hebi.homecrew.ui.screens.homeCrewAccountUiState
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HomeCrewSharedPagesInstrumentedTest {
-    @get:Rule val activityRule = ActivityScenarioRule(MainActivity::class.java)
+    private val compose = createEmptyComposeRule()
+    private val activityRule = ActivityScenarioRule(MainActivity::class.java)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(activityRule)
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
     private class FakeGateway : HomeCrewSharedHouseholdGateway {
@@ -92,6 +111,33 @@ class HomeCrewSharedPagesInstrumentedTest {
     }
 
     @Test
+    fun familyEntryIsAvailableOnlyWithSharedAccess() {
+        var sharedAccess by mutableStateOf(false)
+        var opened = false
+        val signedIn = HomeCrewAuthSession.SignedIn(HomeCrewAuthUser("qa-owner", "QA 소유자", null))
+        var session by mutableStateOf<HomeCrewAuthSession>(signedIn)
+        activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                HomeCrewTheme(darkTheme = false) {
+                    HomeCrewAccountContent(
+                        uiState = homeCrewAccountUiState(session, false, null),
+                        onSignIn = {},
+                        onOpenSharedHouseholds = if (sharedAccess) ({ opened = true }) else null
+                    )
+                }
+            }
+        }
+
+        val familyEntry = compose.onNodeWithText("가족 연결 및 공동 집안일")
+        familyEntry.assertDoesNotExist()
+        compose.runOnIdle { sharedAccess = true }
+        familyEntry.performClick()
+        compose.runOnIdle { assertTrue(opened) }
+        compose.runOnIdle { session = HomeCrewAuthSession.LocalOnly }
+        familyEntry.assertDoesNotExist()
+    }
+
+    @Test
     fun sharedSpaceNavigationAndOwnerGate() {
         val gateway = FakeGateway()
         activityRule.scenario.onActivity { activity ->
@@ -117,9 +163,33 @@ class HomeCrewSharedPagesInstrumentedTest {
         capture("P20-owner-settings-fake")
         tap("가족 초대")
         await("공동 공간 초대·참여")
+        compose.onNodeWithText("초대 코드 공유").assertDoesNotExist()
         tap("가족 초대 코드 발급")
         await("0123456789ABCDEF")
         capture("P18-invite-fake")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val chooserIntent = AtomicReference<Intent>()
+        val shareMonitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CHOOSER) return null
+                chooserIntent.set(intent)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        instrumentation.addMonitor(shareMonitor)
+        try {
+            compose.onNodeWithText("초대 코드 공유").performScrollTo().performClick()
+            compose.waitForIdle()
+            val shareIntent = IntentCompat.getParcelableExtra(
+                requireNotNull(chooserIntent.get()), Intent.EXTRA_INTENT, Intent::class.java
+            )
+            assertNotNull(shareIntent)
+            assertEquals(Intent.ACTION_SEND, shareIntent?.action)
+            assertEquals("text/plain", shareIntent?.type)
+            assertEquals("0123456789ABCDEF", shareIntent?.getStringExtra(Intent.EXTRA_TEXT))
+        } finally {
+            instrumentation.removeMonitor(shareMonitor)
+        }
         assertEquals(listOf("invite:house-owner"), gateway.calls.toList())
         tap("뒤로")
         await("공동 공간 설정")

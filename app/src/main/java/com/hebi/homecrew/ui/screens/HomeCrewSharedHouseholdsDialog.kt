@@ -1,5 +1,8 @@
 package com.hebi.homecrew.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,6 +54,7 @@ internal fun HomeCrewSharedHouseholdsDialog(
     accountUid: String,
     onClose: () -> Unit
 ) {
+    val activity = LocalActivity.current
     val palette = LocalHomeCrewColors.current
     val scope = rememberCoroutineScope()
     var households by remember { mutableStateOf<List<SharedHouseholdSummary>>(emptyList()) }
@@ -300,6 +304,27 @@ internal fun HomeCrewSharedHouseholdsDialog(
                                     val expires = Instant.ofEpochMilli(invite.expiresAtMs)
                                         .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm"))
                                     Text("1회 사용 · 만료 $expires", style = MaterialTheme.typography.bodySmall)
+                                    if (activity != null) {
+                                        TextButton(
+                                            enabled = !busy,
+                                            onClick = {
+                                                if (System.currentTimeMillis() >= invite.expiresAtMs) {
+                                                    invitation = null
+                                                    message = "초대 코드가 만료되었습니다. 새 코드를 발급해 주세요."
+                                                    return@TextButton
+                                                }
+                                                val sendIntent = Intent(Intent.ACTION_SEND)
+                                                    .setType("text/plain")
+                                                    .putExtra(Intent.EXTRA_TEXT, invite.inviteCode)
+                                                try {
+                                                    activity.startActivity(Intent.createChooser(sendIntent, null))
+                                                } catch (_: ActivityNotFoundException) {
+                                                    message = "공유할 앱을 열지 못했습니다. 초대 코드를 복사해 전달해 주세요."
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)
+                                        ) { Text("초대 코드 공유") }
+                                    }
                                 }
                             }
                             Text("초대 코드로 참여하기", style = MaterialTheme.typography.titleMedium)

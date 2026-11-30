@@ -112,17 +112,12 @@ internal fun HomeCrewGoogleAccountSetting(signIn: GoogleSignIn, onBusyChanged: (
         },
         onOpenDeletionWeb = {
             webError = !openHomeCrewWebPage(activity, HOMECREW_DELETE_ACCOUNT_URL)
-        }
+        },
+        onOpenSharedHouseholds = if (sharedGateway != null) ({ showSharedHouseholds = true }) else null
     )
-    if (sharedGateway != null && accountUid != null && uiState.accountActionsEnabled) {
-        TextButton(
-            onClick = { showSharedHouseholds = true },
-            modifier = Modifier.heightIn(min = HomeCrewDimensions.touchTarget)
-        ) { Text("공동 공간 관리 (개발 미리보기)") }
-        if (showSharedHouseholds) {
-            key(accountUid) {
-                HomeCrewSharedHouseholdsDialog(sharedGateway, accountUid) { showSharedHouseholds = false }
-            }
+    if (showSharedHouseholds && sharedGateway != null && accountUid != null && uiState.accountActionsEnabled) {
+        key(accountUid) {
+            HomeCrewSharedHouseholdsDialog(sharedGateway, accountUid) { showSharedHouseholds = false }
         }
     }
     if (webError) {
@@ -173,7 +168,8 @@ internal fun HomeCrewAccountContent(
     onSignIn: () -> Unit,
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
-    onOpenDeletionWeb: () -> Unit = {}
+    onOpenDeletionWeb: () -> Unit = {},
+    onOpenSharedHouseholds: (() -> Unit)? = null
 ) {
     val palette = LocalHomeCrewColors.current
 
@@ -204,6 +200,18 @@ internal fun HomeCrewAccountContent(
             }
         }
 
+        if (onOpenSharedHouseholds != null && uiState.accountActionsEnabled) {
+            Button(
+                onClick = onOpenSharedHouseholds,
+                modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)
+            ) { Text("가족 연결 및 공동 집안일") }
+            Text(
+                "개발 미리보기에서 가족을 초대하고 공동 집안일을 기록할 수 있습니다.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted
+            )
+        }
+
         if (uiState.showSignOut) {
             TextButton(
                 onClick = onSignOut,
@@ -232,11 +240,13 @@ internal fun HomeCrewAccountContent(
             )
         }
 
-        Text(
-            "Google 로그인은 계정 인증만 연결합니다. 집안일·구성원·완료 기록은 아직 다른 기기로 공유되지 않습니다.",
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.muted
-        )
+        if (onOpenSharedHouseholds == null) {
+            Text(
+                "Google 로그인은 계정 인증만 연결합니다. 집안일·구성원·완료 기록은 아직 다른 기기로 공유되지 않습니다.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted
+            )
+        }
     }
 }
 
