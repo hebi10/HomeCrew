@@ -7,17 +7,23 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import com.hebi.homecrew.MainActivity
 import com.hebi.homecrew.data.auth.HomeCrewAuthSession
 import com.hebi.homecrew.data.auth.HomeCrewAuthUser
@@ -31,7 +37,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,33 +86,44 @@ class HomeCrewSharedPagesInstrumentedTest {
         }
     }
 
-    private fun await(label: String) {
-        assertNotNull("Missing text: $label", device.wait(Until.findObject(By.text(label)), 10_000))
+    private fun find(label: String, scroll: Boolean = false): SemanticsNodeInteraction {
+        val matcher = hasText(label) or hasContentDescription(label)
+        try {
+            compose.waitUntil(timeoutMillis = 15_000) {
+                compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1
+            }
+            val node = compose.onNode(matcher)
+            if (scroll && !node.isDisplayed()) node.performScrollTo()
+            return node.assertIsDisplayed()
+        } catch (failure: Throwable) {
+            runCatching {
+                val directory = evidenceDirectory()
+                device.takeScreenshot(File(directory, "error-shared-pages.png"))
+                device.dumpWindowHierarchy(File(directory, "hierarchy-shared-pages.xml"))
+            }
+            throw AssertionError("Expected visible Compose control: $label", failure)
+        }
     }
-    private fun tap(label: String) {
-        val node = device.wait(Until.findObject(By.text(label)), 10_000)
-            ?: device.wait(Until.findObject(By.desc(label)), 2_000)
-        assertNotNull("Missing control: $label", node)
-        val bounds = requireNotNull(node).visibleBounds
-        assertTrue(device.click(bounds.centerX(), bounds.centerY()))
-        device.waitForIdle()
+    private fun tap(label: String, scroll: Boolean = false) {
+        find(label, scroll).assertIsEnabled().performClick()
+        compose.waitForIdle()
     }
     private fun input(value: String) {
-        val field = requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")), 8_000))
-        field.click()
-        field.text = value
-        device.pressBack()
-        device.waitForIdle()
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement(value)
     }
-    private fun capture(name: String) {
+    private fun evidenceDirectory(): File {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
             ?.takeIf { it.isNotBlank() }?.let(::File)
             ?: requireNotNull(instrumentation.targetContext.externalMediaDirs.firstOrNull())
         val directory = File(output, "screen-qa-fake-gateway")
         assertTrue(directory.isDirectory || directory.mkdirs())
+        return directory
+    }
+    private fun capture(name: String) {
+        compose.waitForIdle()
         device.waitForIdle()
-        assertTrue(device.takeScreenshot(File(directory, "$name.png")))
+        assertTrue(device.takeScreenshot(File(evidenceDirectory(), "$name.png")))
     }
 
     @Test
@@ -147,25 +163,26 @@ class HomeCrewSharedPagesInstrumentedTest {
                 }
             }
         }
-        await("공동 공간 관리")
-        await("QA 소유 공간")
+        device.dismissEmulatorLauncherAnrIfShown()
+        find("공동 공간 관리")
+        find("QA 소유 공간")
         capture("P17-shared-list-fake")
-        assertNull(device.findObject(By.text("공동 공간 이름")))
+        compose.onNodeWithText("공동 공간 이름").assertDoesNotExist()
         tap("공동 공간: QA 참여 공간")
-        await("공동 공간 설정")
-        await("구성원 관리")
-        assertNull(device.findObject(By.text("가족 초대")))
-        assertNull(device.findObject(By.text("대용량 이전 관리")))
+        find("공동 공간 설정")
+        find("구성원 관리", scroll = true)
+        compose.onNodeWithText("가족 초대").assertDoesNotExist()
+        compose.onNodeWithText("대용량 이전 관리").assertDoesNotExist()
         tap("뒤로")
         tap("공동 공간: QA 소유 공간")
-        await("가족 초대")
-        await("대용량 이전 관리")
+        find("가족 초대", scroll = true)
+        find("대용량 이전 관리", scroll = true)
         capture("P20-owner-settings-fake")
-        tap("가족 초대")
-        await("공동 공간 초대·참여")
+        tap("가족 초대", scroll = true)
+        find("공동 공간 초대·참여")
         compose.onNodeWithText("초대 코드 공유").assertDoesNotExist()
         tap("가족 초대 코드 발급")
-        await("0123456789ABCDEF")
+        find("0123456789ABCDEF", scroll = true)
         capture("P18-invite-fake")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val chooserIntent = AtomicReference<Intent>()
@@ -178,8 +195,7 @@ class HomeCrewSharedPagesInstrumentedTest {
         }
         instrumentation.addMonitor(shareMonitor)
         try {
-            compose.onNodeWithText("초대 코드 공유").performScrollTo().performClick()
-            compose.waitForIdle()
+            tap("초대 코드 공유", scroll = true)
             val shareIntent = IntentCompat.getParcelableExtra(
                 requireNotNull(chooserIntent.get()), Intent.EXTRA_INTENT, Intent::class.java
             )
@@ -192,22 +208,22 @@ class HomeCrewSharedPagesInstrumentedTest {
         }
         assertEquals(listOf("invite:house-owner"), gateway.calls.toList())
         tap("뒤로")
-        await("공동 공간 설정")
+        find("공동 공간 설정")
         tap("뒤로")
-        await("공동 공간 관리")
-        assertNull(device.findObject(By.text("0123456789ABCDEF")))
-        tap("공동 공간 만들기")
-        await("새 공동 공간")
-        assertNull(device.findObject(By.text("QA 소유 공간")))
+        find("공동 공간 관리")
+        compose.onNodeWithText("0123456789ABCDEF").assertDoesNotExist()
+        tap("공동 공간 만들기", scroll = true)
+        find("새 공동 공간")
+        compose.onNodeWithText("QA 소유 공간").assertDoesNotExist()
         input("QA 생성 공간")
-        tap("공동 공간 만들기")
-        await("QA 생성 공간")
-        tap("초대 코드로 참여하기")
-        await("공동 공간 초대·참여")
-        assertNull(device.findObject(By.text("가족 초대 코드 발급")))
+        tap("공동 공간 만들기", scroll = true)
+        find("QA 생성 공간", scroll = true)
+        tap("초대 코드로 참여하기", scroll = true)
+        find("공동 공간 초대·참여")
+        compose.onNodeWithText("가족 초대 코드 발급").assertDoesNotExist()
         input("FEDCBA9876543210")
-        tap("초대 수락")
-        await("QA 새 참여 공간")
+        tap("초대 수락", scroll = true)
+        find("QA 새 참여 공간", scroll = true)
         assertEquals(listOf("invite:house-owner", "create:QA 생성 공간", "join"), gateway.calls.toList())
     }
 }
