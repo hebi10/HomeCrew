@@ -128,6 +128,24 @@ class MainScreensScreenshotTest {
         assertTrue("화면 캡처 실패: $name", device.takeScreenshot(File(directory, "$name.png")))
     }
 
+    private fun selectSetupTemplate(name: String) {
+        val selector = By.textContains(name)
+        var option = device.wait(Until.findObject(selector), 800)
+        repeat(10) {
+            if (option == null) {
+                device.swipe(
+                    device.displayWidth / 2, device.displayHeight * 3 / 4,
+                    device.displayWidth / 2, device.displayHeight / 3, 18
+                )
+                device.waitForIdle()
+                option = device.wait(Until.findObject(selector), 800)
+            }
+        }
+        if (option == null) dumpFailedUi(name)
+        requireNotNull(option) { "QA에서 사용할 집안일 템플릿을 찾을 수 없습니다: $name" }.click()
+        device.waitForIdle()
+    }
+
     private fun completeSetupIfShown() {
         device.dismissEmulatorLauncherAnrIfShown()
         val start = device.wait(Until.findObject(By.text("시작하기")), 3_000)
@@ -149,7 +167,11 @@ class MainScreensScreenshotTest {
         tapButton("다음")
         awaitText("집안일을 선택하세요")
         assertNull("템플릿의 오래된 시연 문구를 제거해야 합니다.", device.findObject(By.textContains("시연 데이터")))
+        requireNotNull(device.wait(Until.findObject(By.textStartsWith("0개 선택")), 8_000)) {
+            "새 설정에서는 집안일이 미리 선택되면 안 됩니다."
+        }
         screenshot("00-setup-templates")
+        listOf("설거지", "욕실 청소", "빨래 정리", "분리수거").forEach(::selectSetupTemplate)
         tapButton("선택한 집안일로 시작")
         awaitScreenTitle("우리 집")
     }

@@ -35,8 +35,6 @@ val homeCrewTemplates: List<ChoreTemplate> = listOf(
     ChoreTemplate("petwalk", "반려동물 산책", "반려동물", "매일", 3, "18:00")
 )
 
-val suggestedTemplateIds = listOf("dishes", "recycle", "bathroom", "laundry")
-
 fun houseNameError(value: String): String? = when {
     value.trim().isEmpty() -> "집 이름을 입력해 주세요."
     value.trim().length > 20 -> "집 이름은 20자 이내로 입력해 주세요."
