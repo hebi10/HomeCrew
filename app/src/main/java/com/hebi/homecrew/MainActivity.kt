@@ -16,7 +16,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.hebi.homecrew.data.local.HomeCrewLocalMemberCoordinator
+import com.hebi.homecrew.data.local.LocalBackupRecoveryRequired
 import com.hebi.homecrew.data.local.LocalMemberChangeRejected
+import com.hebi.homecrew.data.local.LocalSetupAlreadyExists
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ import com.hebi.homecrew.ui.setup.LocalHouseholdStore
 import com.hebi.homecrew.ui.screens.HomeCrewMainScreens
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.ThemeMode
+import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +49,11 @@ class MainActivity : ComponentActivity() {
             var recoveryError by remember { mutableStateOf(false) }
             var recoveryAttempt by remember { mutableStateOf(0) }
             var changingMember by remember { mutableStateOf(false) }
+            val reloadHousehold = {
+                ready = false
+                recoveryAttempt++
+                Unit
+            }
             LaunchedEffect(recoveryAttempt) {
                 ready = false
                 recoveryError = false
@@ -85,16 +93,29 @@ class MainActivity : ComponentActivity() {
                 if (!ready) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         if (recoveryError) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("구성원 저장 상태를 복구하지 못했습니다. 기존 자료를 보호하기 위해 화면을 잠갔습니다.")
+                            Text("집 설정과 기록을 다시 불러오지 못했습니다. 기존 자료는 보호하고 있습니다.")
                             TextButton(onClick = { recoveryAttempt++ }) { Text("복구 다시 시도") }
                         } else CircularProgressIndicator()
                     }
                 } else if (household == null) {
-                    HomeCrewSetupFlow(onFinished = { setup ->
-                        val saved = localStore.save(setup)
-                        if (saved) household = setup
-                        saved
-                    })
+                    HomeCrewSetupFlow(
+                        onFinished = { setup ->
+                            try {
+                                household = memberCoordinator.createInitialSetup(setup)
+                            } catch (_: LocalSetupAlreadyExists) {
+                                reloadHousehold()
+                            }
+                        },
+                        onRestoreBackup = { backup ->
+                            try {
+                                household = memberCoordinator.restoreInitialBackup(backup, LocalDate.now())
+                            } catch (_: LocalSetupAlreadyExists) {
+                                reloadHousehold()
+                            } catch (_: LocalBackupRecoveryRequired) {
+                                reloadHousehold()
+                            }
+                        }
+                    )
                 } else {
                     HomeCrewMainScreens(
                         themeMode = selectedTheme,

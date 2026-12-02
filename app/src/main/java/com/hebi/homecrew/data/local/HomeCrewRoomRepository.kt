@@ -49,12 +49,15 @@ class HomeCrewRoomRepository(
     }
 
     suspend fun restoreBackup(json: String, household: HouseholdSetup, today: LocalDate) = guardedLocalWrite(dao) {
-        val restored = withContext(Dispatchers.Default) {
-            val rows = HomeCrewLocalBackup.decode(json, household)
-            rows.copy(occurrences = rows.occurrences + missingUpcoming(rows, today))
-        }
+        val rows = withContext(Dispatchers.Default) { HomeCrewLocalBackup.decode(json, household) }
+        val restored = prepareRestoredRows(rows, today)
         dao.replaceFromBackup(restored)
     }
+
+    internal suspend fun prepareRestoredRows(rows: HomeCrewRows, today: LocalDate): HomeCrewRows =
+        withContext(Dispatchers.Default) {
+            rows.copy(occurrences = rows.occurrences + missingUpcoming(rows, today))
+        }
 
     suspend fun initializeIfNeeded(household: HouseholdSetup, today: LocalDate) = guardedLocalWrite(dao) {
         val initial = previewChoresForSetup(household, today)
@@ -221,17 +224,43 @@ class HomeCrewRoomRepository(
         check(dao.deleteDefinition(id) == 1) { "삭제할 집안일을 찾을 수 없습니다." }
     }
 
-    suspend fun toggleCompleted(id: String, actingMember: String) = guardedLocalWrite(dao) {
-        val current = dao.findOccurrence(id) ?: error("완료할 회차를 찾을 수 없습니다.")
-        val nextCompleted = !current.completed
+    suspend fun toggleCompleted(id: String, actingMember: String) {
+        toggleCompletedWithUndo(id, actingMember)
+    }
+
+    internal data class CompletionChange(
+        val previous: ChoreOccurrenceEntity,
+        val saved: ChoreOccurrenceEntity
+    )
+
+    internal suspend fun toggleCompletedWithUndo(
+        id: String,
+        actingMember: String
+    ): CompletionChange = guardedLocalWrite(dao) {
+        val previous = dao.findOccurrence(id) ?: error("완료할 회차를 찾을 수 없습니다.")
+        val nextCompleted = !previous.completed
+        val saved = previous.copy(
+            completed = nextCompleted,
+            completedAtEpochMillis = if (nextCompleted) clock() else null,
+            completedBy = if (nextCompleted) actingMember else null,
+            skippedAtEpochMillis = null,
+            skipReason = null
+        )
         check(
             dao.setCompleted(
                 occurrenceId = id,
-                completed = nextCompleted,
-                completedAtEpochMillis = if (nextCompleted) clock() else null,
-                completedBy = if (nextCompleted) actingMember else null
+                completed = saved.completed,
+                completedAtEpochMillis = saved.completedAtEpochMillis,
+                completedBy = saved.completedBy
             ) == 1
         ) { "완료 상태를 저장하지 못했습니다." }
+        CompletionChange(previous, saved)
+    }
+
+    internal suspend fun undoCompletion(change: CompletionChange): Boolean = guardedLocalWrite(dao) {
+        if (dao.findOccurrence(change.saved.id) != change.saved) return@guardedLocalWrite false
+        dao.upsertOccurrences(listOf(change.previous))
+        true
     }
 
     suspend fun toggleSkipped(id: String, reason: String?) = guardedLocalWrite(dao) {

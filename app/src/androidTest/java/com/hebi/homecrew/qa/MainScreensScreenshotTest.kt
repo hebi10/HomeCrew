@@ -148,7 +148,7 @@ class MainScreensScreenshotTest {
 
     private fun completeSetupIfShown() {
         device.dismissEmulatorLauncherAnrIfShown()
-        val start = device.wait(Until.findObject(By.text("시작하기")), 3_000)
+        val start = device.wait(Until.findObject(By.text("집·구성원 설정")), 3_000)
         if (start == null) return
         assertNull("과거 시연 안내가 표시되면 안 됩니다.", device.findObject(By.textContains("현재 시연용")))
         screenshot("00-setup-intro")
@@ -246,7 +246,7 @@ class MainScreensScreenshotTest {
 
         tapTab("홈")
         awaitScreenTitle("우리 집")
-        val complete = device.wait(Until.findObject(By.desc("완료 처리")), 10_000)
+        val complete = device.wait(Until.findObject(By.descEndsWith(" · 완료 처리")), 10_000)
         if (complete == null) dumpFailedUi("완료 처리")
         val counterSelector = By.text(java.util.regex.Pattern.compile("^\\d+ / \\d+$"))
         val countText = requireNotNull(device.wait(Until.findObject(counterSelector), 8_000)) {

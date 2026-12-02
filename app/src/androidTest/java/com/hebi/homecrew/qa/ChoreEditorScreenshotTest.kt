@@ -9,6 +9,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.hebi.homecrew.MainActivity
 import java.io.File
+import java.time.LocalDate
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -167,8 +168,8 @@ class ChoreEditorScreenshotTest {
 
     private fun completeSetupIfNeeded() {
         device.dismissEmulatorLauncherAnrIfShown()
-        if (device.wait(Until.findObject(By.text("시작하기")), 2_000) != null) {
-            press("시작하기")
+        if (device.wait(Until.findObject(By.text("집·구성원 설정")), 2_000) != null) {
+            press("집·구성원 설정")
             press("다음")
             press("다음")
             val template = device.wait(Until.findObject(By.textContains("설거지")), 8_000)
@@ -202,9 +203,20 @@ class ChoreEditorScreenshotTest {
             Until.findObject(By.desc("선택됨: 반복 방식 매주")), 8_000
         )
         requireNotNull(selectedWeekly) { "주간 반복 선택이 적용되지 않았습니다." }
+        val mondayWidth = requireNotNull(findAction("월")) { "월요일 선택 버튼이 보이지 않습니다." }
+            .visibleBounds.width()
+        val sunday = requireNotNull(findAction("일")) { "일요일 선택 버튼이 보이지 않습니다." }
+        assertTrue("일요일 선택 버튼이 가로로 잘립니다.", sunday.visibleBounds.width() >= mondayWidth)
+        val defaultDay = listOf("월", "화", "수", "목", "금", "토", "일")[LocalDate.now().dayOfWeek.value - 1]
+        sunday.click()
+        if (defaultDay == "일") press("일")
         screenshot("09-chore-repeat-weekly")
         press("반복 설정 적용")
         awaitScreen("집안일 추가")
+        val expectedDays = if (defaultDay == "일") "일" else "$defaultDay·일"
+        requireNotNull(findAction("매주 · $expectedDays")) {
+            "일요일 반복 설정이 집안일 편집 화면에 반영되지 않았습니다."
+        }
 
         openEditorSubpage("담당 방식 설정 열기", "담당 방식")
         screenshot("10-chore-assignment")

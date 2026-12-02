@@ -121,8 +121,8 @@ abstract class HomeCrewDao {
     @Query("UPDATE chore_occurrences SET completedBy = :replacement WHERE completedBy = :member")
     abstract suspend fun renameCompletionActor(member: String, replacement: String)
 
-    @Query("DELETE FROM app_state WHERE key = 'homecrew.local_member_change.v1' AND value = :encoded")
-    abstract suspend fun clearLocalMemberJournal(encoded: String): Int
+    @Query("DELETE FROM app_state WHERE key = :key AND value = :encoded")
+    abstract suspend fun clearSetupJournal(key: String, encoded: String): Int
 
     @Transaction
     internal open suspend fun applyLocalMemberChange(
@@ -150,6 +150,18 @@ abstract class HomeCrewDao {
         upsertAssignmentMembers(rows.members)
         upsertOccurrences(rows.occurrences)
         upsertState(AppStateEntity(SEED_KEY, "1"))
+    }
+
+    @Transaction
+    internal open suspend fun installInitialBackup(rows: HomeCrewRows, encodedHousehold: String) {
+        check(readState(SEED_KEY) == null && listDefinitions().isEmpty()) {
+            "Initial backup requires an unused local database"
+        }
+        upsertDefinitions(rows.definitions)
+        upsertAssignmentMembers(rows.members)
+        upsertOccurrences(rows.occurrences)
+        upsertState(AppStateEntity(SEED_KEY, "1"))
+        upsertState(AppStateEntity(LOCAL_BACKUP_SETUP_KEY, encodedHousehold))
     }
 
     @Transaction
