@@ -266,7 +266,8 @@ class ChoreEditorScreenshotTest {
 
         val completionDate = java.time.LocalDate.now()
         val historyDescription = "회차 선택: 완료 · $completionDate"
-        var selectedHistory = device.wait(Until.findObject(By.desc(historyDescription)), 1_000)
+        val historyRow = By.clickable(true).hasDescendant(By.desc(historyDescription))
+        var selectedHistory = device.wait(Until.findObject(historyRow), 1_000)
         repeat(12) {
             if (selectedHistory == null) {
                 device.swipe(
@@ -277,16 +278,22 @@ class ChoreEditorScreenshotTest {
                     18
                 )
                 device.waitForIdle()
-                selectedHistory = device.wait(Until.findObject(By.desc(historyDescription)), 1_000)
+                selectedHistory = device.wait(Until.findObject(historyRow), 1_000)
             }
         }
         if (selectedHistory == null) {
             screenshot("error-1d-recent-completion")
             device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-recent-completion.xml"))
         }
-        requireNotNull(selectedHistory) {
-            "최근 완료 회차를 선택할 수 없습니다: $historyDescription"
-        }.click()
+        requireNotNull(selectedHistory) { "최근 완료 회차를 선택할 수 없습니다: $historyDescription" }
+        val detailTitle = By.desc("화면 제목: 설거지")
+        repeat(3) {
+            if (!device.hasObject(detailTitle)) {
+                // A touch during the list's fling can stop the scroll before it opens the row.
+                device.findObject(historyRow)?.click()
+                device.wait(Until.hasObject(detailTitle), 2_000)
+            }
+        }
         awaitScreen("설거지")
         if (findAction("이 회차 완료 취소") == null) {
             screenshot("error-1d-selected-completion")
