@@ -288,7 +288,7 @@ fun HomeCrewTaskRow(
             Icon(
                 imageVector = if (completed) Icons.Outlined.CheckBox
                     else Icons.Outlined.CheckBoxOutlineBlank,
-                contentDescription = if (completed) "완료 취소" else "완료 처리",
+                contentDescription = "${chore.title} · ${if (completed) "완료 취소" else "완료 처리"}",
                 tint = if (completed) palette.success else palette.muted
             )
         }

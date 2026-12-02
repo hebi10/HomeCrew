@@ -3,8 +3,12 @@ package com.hebi.homecrew.data.local
 import android.content.Context
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import com.hebi.homecrew.ui.setup.LocalHouseholdStore
+import com.hebi.homecrew.ui.setup.decodeLocalHousehold
+import com.hebi.homecrew.ui.setup.encodeLocalHousehold
 import com.hebi.homecrew.ui.setup.memberNameError
 import com.hebi.homecrew.ui.setup.validateHouseholdSetup
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,9 +17,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val LOCAL_MEMBER_CHANGE_KEY = "homecrew.local_member_change.v1"
+internal const val LOCAL_INITIAL_SETUP_KEY = "homecrew.local_initial_setup.v1"
 internal val homeCrewLocalWriteMutex = Mutex()
 
 internal class LocalMemberChangeRejected(val userMessage: String) : IllegalArgumentException(userMessage)
+internal class LocalSetupAlreadyExists : IllegalStateException()
+internal class LocalInitialSetupRecoveryRequired(cause: Exception) : IllegalStateException(cause)
 
 internal data class LocalMemberChangePlan(
     val before: HouseholdSetup,
@@ -97,6 +104,16 @@ internal class HomeCrewLocalMemberCoordinator(
     private val saveSetup: (HouseholdSetup) -> Boolean
 ) {
     private suspend fun recoverLocked(): HouseholdSetup? {
+        val pendingSetup = dao.readState(LOCAL_INITIAL_SETUP_KEY)
+        if (pendingSetup != null) {
+            val restored = checkNotNull(decodeLocalHousehold(pendingSetup))
+            val current = readSetup()
+            check(current == null || current == restored) { "Local setup differs from pending setup" }
+            check(saveSetup(restored) && readSetup() == restored) { "Initial setup persistence failed" }
+            check(dao.clearSetupJournal(LOCAL_INITIAL_SETUP_KEY, pendingSetup) == 1) {
+                "Initial setup journal changed"
+            }
+        }
         val encoded = dao.readState(LOCAL_MEMBER_CHANGE_KEY) ?: return readSetup()
         val journal = LocalMemberChangeJournalCodec.decode(encoded)
         val current = readSetup()
@@ -104,12 +121,40 @@ internal class HomeCrewLocalMemberCoordinator(
         // Recommit even if SharedPreferences memory already contains the new
         // value; a failed disk commit may have changed memory only.
         check(saveSetup(journal.after) && readSetup() == journal.after) { "Member setup persistence failed" }
-        check(dao.clearLocalMemberJournal(encoded) == 1) { "Member change journal changed" }
+        check(dao.clearSetupJournal(LOCAL_MEMBER_CHANGE_KEY, encoded) == 1) { "Member change journal changed" }
         return journal.after
     }
 
     suspend fun recoverAndLoad(): HouseholdSetup? = withContext(Dispatchers.IO) {
         homeCrewLocalWriteMutex.withLock { recoverLocked() }
+    }
+
+    suspend fun createInitialSetup(setup: HouseholdSetup): HouseholdSetup = withContext(Dispatchers.IO) {
+        homeCrewLocalWriteMutex.withLock {
+            if (recoverLocked() != null) throw LocalSetupAlreadyExists()
+            stageAndCompleteInitialSetup(setup, null)
+        }
+    }
+
+    suspend fun restoreInitialBackup(backup: PreparedLocalBackup, today: LocalDate): HouseholdSetup =
+        withContext(Dispatchers.IO) {
+            homeCrewLocalWriteMutex.withLock {
+                if (recoverLocked() != null) throw LocalSetupAlreadyExists()
+                val rows = HomeCrewRoomRepository(dao).prepareRestoredRows(backup.rows, today)
+                stageAndCompleteInitialSetup(backup.household, rows)
+            }
+        }
+
+    private suspend fun stageAndCompleteInitialSetup(setup: HouseholdSetup, rows: HomeCrewRows?): HouseholdSetup {
+        require(validateHouseholdSetup(setup))
+        dao.stageInitialSetup(encodeLocalHousehold(setup), rows)
+        return try {
+            checkNotNull(recoverLocked())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            throw LocalInitialSetupRecoveryRequired(error)
+        }
     }
 
     suspend fun change(expected: HouseholdSetup, member: String, replacement: String?): HouseholdSetup =
@@ -134,5 +179,6 @@ internal class HomeCrewLocalMemberCoordinator(
 internal suspend fun <T> guardedLocalWrite(dao: HomeCrewDao, action: suspend () -> T): T =
     homeCrewLocalWriteMutex.withLock {
         check(dao.readState(LOCAL_MEMBER_CHANGE_KEY) == null) { "Pending local member recovery" }
+        check(dao.readState(LOCAL_INITIAL_SETUP_KEY) == null) { "Pending initial setup recovery" }
         action()
     }

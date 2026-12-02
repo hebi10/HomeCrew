@@ -224,7 +224,7 @@ fun HomeCrewSettingsScreen(
             item { SettingsMenuRow("구성원 관리", "${household.members.size}명 · 기본 ${household.defaultMember}", Icons.Outlined.People,
                 "homecrew-settings-members") { navigate(SettingsSection.MEMBERS) } }
             item { SectionHeading("앱 설정") }
-            item { SettingsMenuRow("계정", if (homeCrewGoogleSignIn == null) "로그인 없이 사용" else "로그인 및 공동 공간 관리",
+            item { SettingsMenuRow("계정", if (homeCrewGoogleSignIn == null) "로그인 없이 사용" else "Google 로그인 및 계정 관리",
                 Icons.Outlined.AccountCircle, "homecrew-settings-account") { navigate(SettingsSection.ACCOUNT) } }
             item { SettingsMenuRow("화면 테마", themeMode.label, Icons.Outlined.DarkMode, "homecrew-settings-theme") { navigate(SettingsSection.THEME) } }
             item { SettingsMenuRow("알림 설정", if (reminderSettings.enabled) reminderSettings.time.toString() else "사용 안 함",

@@ -14,7 +14,13 @@ on:
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewSharedHouseholdsDialog.kt'
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewSharedChorePreviewDialog.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/HomeCrewLocalMemberRecoveryInstrumentedTest.kt'
+      - 'app/src/androidTest/java/com/hebi/homecrew/qa/HomeCrewLocalDataScreenshotTest.kt'
+      - 'app/src/androidTest/java/com/hebi/homecrew/qa/ChoreEditorScreenshotTest.kt'
+      - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewLocalBackupTest.kt'
+      - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewQuickCompletionUndoTest.kt'
       - 'app/src/main/java/com/hebi/homecrew/data/local/HomeCrewLocalMemberChanges.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/setup/HomeCrewSetupFlow.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreEditorScreens.kt'
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewSettingsScreen.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/MainScreensScreenshotTest.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/HomeCrewCompletionJournalInstrumentedTest.kt'
@@ -74,7 +80,21 @@ jobs:
               cases.append({"label": "account-large-font", "font": "1.6", "test": "com.hebi.homecrew.qa.MainScreensScreenshotTest#captureMainTabsAndBasicInteractions"})
               cases.append({"label": "design-main-tabs", "font": "1.0", "test": "com.hebi.homecrew.qa.MainScreensScreenshotTest#captureMainTabsAndBasicInteractions"})
               cases.append({"label": "design-chore-editor", "font": "1.0", "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
-              cases.append({"label": "design-local-data", "font": "1.0", "test": "com.hebi.homecrew.qa.HomeCrewLocalDataScreenshotTest#localBackupScreenCanBeOpenedWithoutChangingData"})
+          if paths & {prefix + "MainScreensScreenshotTest.kt", prefix + "HomeCrewLocalDataScreenshotTest.kt",
+                      "app/src/main/java/com/hebi/homecrew/ui/setup/HomeCrewSetupFlow.kt"}:
+              test = "com.hebi.homecrew.qa.HomeCrewLocalDataScreenshotTest#localBackupScreenCanBeOpenedWithoutChangingData"
+              cases.append({"label": "design-local-data", "font": "1.0", "firstInstall": "guided", "test": test})
+              cases.append({"label": "first-install-solo", "font": "1.0", "firstInstall": "solo", "test": test})
+          if paths & {prefix + "ChoreEditorScreenshotTest.kt",
+                      "app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreEditorScreens.kt"}:
+              cases.append({"label": "repeat-large-font", "font": "1.6", "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
+          local_backup_test = "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewLocalBackupTest.kt"
+          if local_backup_test in paths:
+              cases.append({"label": "initial-setup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingSetupRecoversAfterHouseholdWriteFails"})
+              cases.append({"label": "initial-backup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingRestoreRecoversAfterHouseholdWriteFails"})
+              cases.append({"label": "legacy-initial-backup", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingBackupReadsOlderFilesWithoutDefaultMember"})
+          if "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewQuickCompletionUndoTest.kt" in paths:
+              cases.append({"label": "quick-completion-undo", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewQuickCompletionUndoTest#undoRestoresSkippedOccurrenceWithoutChangingAnotherCompletion"})
           if (prefix + "HomeCrewCompletionJournalInstrumentedTest.kt" in paths or
               any(p.startswith("app/src/main/java/com/hebi/homecrew/data/cloud/HomeCrewCompletionJournal") for p in paths)):
               cases.append({"label": "completion-journal", "font": "1.0", "test": "com.hebi.homecrew.qa.HomeCrewCompletionJournalInstrumentedTest#storedRequestSurvivesJournalRecreationAndIsAccountScoped"})
@@ -134,6 +154,7 @@ jobs:
           TEST_CASE: ${{ matrix.test }}
           REQUIRE_ACCOUNT_QA: ${{ matrix.label == 'account-large-font' || matrix.label == 'design-main-tabs' }}
           CAPTURE_DESIGN_TABS: ${{ matrix.label == 'design-main-tabs' }}
+          FIRST_INSTALL_MODE: ${{ matrix.firstInstall || '' }}
         with:
           api-level: 35
           arch: x86_64
@@ -144,7 +165,7 @@ jobs:
           script: |
             adb shell settings put system font_scale "$FONT_SCALE"
             adb shell cmd uimode night no
-            ./gradlew --no-daemon connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASE" "-Pandroid.testInstrumentationRunnerArguments.requireAccountQa=$REQUIRE_ACCOUNT_QA" "-Pandroid.testInstrumentationRunnerArguments.captureDesignTabs=$CAPTURE_DESIGN_TABS" --stacktrace
+            ./gradlew --no-daemon connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASE" "-Pandroid.testInstrumentationRunnerArguments.requireAccountQa=$REQUIRE_ACCOUNT_QA" "-Pandroid.testInstrumentationRunnerArguments.captureDesignTabs=$CAPTURE_DESIGN_TABS" "-Pandroid.testInstrumentationRunnerArguments.firstInstallMode=$FIRST_INSTALL_MODE" --stacktrace
       - name: Verify selected test actually ran
         env:
           TEST_CASE: ${{ matrix.test }}

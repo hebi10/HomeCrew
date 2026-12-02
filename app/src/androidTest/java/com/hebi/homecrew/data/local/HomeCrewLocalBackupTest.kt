@@ -95,6 +95,70 @@ class HomeCrewLocalBackupTest {
     }
 
     @Test
+    fun onboardingSetupRecoversAfterHouseholdWriteFails() = runBlocking {
+        var saved: HouseholdSetup? = null
+        val dao = database.chores()
+        val interrupted = HomeCrewLocalMemberCoordinator(dao, { saved }, { false })
+        val initialSetup = runCatching { interrupted.createInitialSetup(household) }
+        assertTrue(initialSetup.exceptionOrNull() is LocalInitialSetupRecoveryRequired)
+        assertNull(saved)
+
+        val restarted = HomeCrewLocalMemberCoordinator(dao, { saved }, { restored ->
+            saved = restored
+            true
+        })
+        assertEquals(household, restarted.recoverAndLoad())
+        repository.initializeIfNeeded(household, today)
+        assertTrue(repository.snapshot().definitions.isEmpty())
+    }
+
+    @Test
+    fun onboardingRestoreRecoversAfterHouseholdWriteFails() = runBlocking {
+        val id = createTask()
+        val occurrence = repository.snapshot().chores.first { it.definition.id == id }
+        repository.toggleCompleted(occurrence.id, "지민")
+        val expected = repository.snapshot()
+        val setup = household.copy(defaultMember = "지민")
+        val backup = HomeCrewLocalBackup.prepareForSetup(repository.exportBackup(setup))
+        assertEquals(setup, backup.household)
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val clean = Room.inMemoryDatabaseBuilder(context, HomeCrewDatabase::class.java).build()
+        try {
+            var saved: HouseholdSetup? = null
+            val interrupted = HomeCrewLocalMemberCoordinator(clean.chores(), { saved }, { false })
+            val interruptedRestore = runCatching { interrupted.restoreInitialBackup(backup, today) }
+            assertTrue(interruptedRestore.exceptionOrNull() is LocalInitialSetupRecoveryRequired)
+            assertNull(saved)
+
+            val restarted = HomeCrewLocalMemberCoordinator(clean.chores(), { saved }, { restored ->
+                saved = restored
+                true
+            })
+            assertEquals(setup, restarted.recoverAndLoad())
+            val restored = HomeCrewRoomRepository(clean.chores())
+            restored.initializeIfNeeded(setup, today)
+            assertEquals(expected, restored.snapshot())
+            val secondRestore = runCatching { restarted.restoreInitialBackup(backup, today) }
+            assertTrue(secondRestore.exceptionOrNull() is LocalSetupAlreadyExists)
+            val secondSetup = runCatching { restarted.createInitialSetup(household) }
+            assertTrue(secondSetup.exceptionOrNull() is LocalSetupAlreadyExists)
+            assertEquals(expected, restored.snapshot())
+        } finally {
+            clean.close()
+        }
+    }
+
+    @Test
+    fun onboardingBackupReadsOlderFilesWithoutDefaultMember() = runBlocking {
+        val contents = JSONObject(repository.exportBackup(household))
+        contents.remove("defaultMember")
+        assertEquals(household, HomeCrewLocalBackup.prepareForSetup(contents.toString()).household)
+        contents.put("householdMembers", org.json.JSONArray(listOf("나", "나")))
+        assertTrue(runCatching { HomeCrewLocalBackup.prepareForSetup(contents.toString()) }.isFailure)
+    }
+
+    @Test
     fun invalidBackupDoesNotChangeExistingRows() = runBlocking {
         createTask()
         val expected = repository.snapshot()
