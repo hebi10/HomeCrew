@@ -90,6 +90,7 @@ jobs:
               cases.append({"label": "repeat-large-font", "font": "1.6", "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
           local_backup_test = "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewLocalBackupTest.kt"
           if local_backup_test in paths:
+              cases.append({"label": "initial-setup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingSetupRecoversAfterHouseholdWriteFails"})
               cases.append({"label": "initial-backup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingRestoreRecoversAfterHouseholdWriteFails"})
               cases.append({"label": "legacy-initial-backup", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingBackupReadsOlderFilesWithoutDefaultMember"})
           if "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewQuickCompletionUndoTest.kt" in paths:

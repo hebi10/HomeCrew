@@ -153,15 +153,17 @@ abstract class HomeCrewDao {
     }
 
     @Transaction
-    internal open suspend fun installInitialBackup(rows: HomeCrewRows, encodedHousehold: String) {
+    internal open suspend fun stageInitialSetup(encodedHousehold: String, backupRows: HomeCrewRows?) {
         check(readState(SEED_KEY) == null && listDefinitions().isEmpty()) {
-            "Initial backup requires an unused local database"
+            "Initial setup requires an unused local database"
         }
-        upsertDefinitions(rows.definitions)
-        upsertAssignmentMembers(rows.members)
-        upsertOccurrences(rows.occurrences)
-        upsertState(AppStateEntity(SEED_KEY, "1"))
-        upsertState(AppStateEntity(LOCAL_BACKUP_SETUP_KEY, encodedHousehold))
+        if (backupRows != null) {
+            upsertDefinitions(backupRows.definitions)
+            upsertAssignmentMembers(backupRows.members)
+            upsertOccurrences(backupRows.occurrences)
+            upsertState(AppStateEntity(SEED_KEY, "1"))
+        }
+        upsertState(AppStateEntity(LOCAL_INITIAL_SETUP_KEY, encodedHousehold))
     }
 
     @Transaction

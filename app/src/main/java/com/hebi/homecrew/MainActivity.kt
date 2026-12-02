@@ -16,7 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.hebi.homecrew.data.local.HomeCrewLocalMemberCoordinator
-import com.hebi.homecrew.data.local.LocalBackupRecoveryRequired
+import com.hebi.homecrew.data.local.LocalInitialSetupRecoveryRequired
 import com.hebi.homecrew.data.local.LocalMemberChangeRejected
 import com.hebi.homecrew.data.local.LocalSetupAlreadyExists
 import com.hebi.homecrew.ui.setup.HouseholdSetup
@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
                                 household = memberCoordinator.createInitialSetup(setup)
                             } catch (_: LocalSetupAlreadyExists) {
                                 reloadHousehold()
+                            } catch (_: LocalInitialSetupRecoveryRequired) {
+                                reloadHousehold()
                             }
                         },
                         onRestoreBackup = { backup ->
@@ -111,7 +113,7 @@ class MainActivity : ComponentActivity() {
                                 household = memberCoordinator.restoreInitialBackup(backup, LocalDate.now())
                             } catch (_: LocalSetupAlreadyExists) {
                                 reloadHousehold()
-                            } catch (_: LocalBackupRecoveryRequired) {
+                            } catch (_: LocalInitialSetupRecoveryRequired) {
                                 reloadHousehold()
                             }
                         }

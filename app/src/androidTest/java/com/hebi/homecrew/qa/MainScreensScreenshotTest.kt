@@ -4,6 +4,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.hebi.homecrew.MainActivity
@@ -129,21 +130,24 @@ class MainScreensScreenshotTest {
     }
 
     private fun selectSetupTemplate(name: String) {
-        val selector = By.textContains(name)
-        var option = device.wait(Until.findObject(selector), 800)
-        repeat(10) {
-            if (option == null) {
-                device.swipe(
-                    device.displayWidth / 2, device.displayHeight * 3 / 4,
-                    device.displayWidth / 2, device.displayHeight / 3, 18
-                )
+        val selector = By.text(name)
+        for (direction in listOf(Direction.DOWN, Direction.UP)) {
+            repeat(12) {
+                val option = device.findObject(selector)
+                if (option != null) {
+                    option.click()
+                    device.waitForIdle()
+                    return
+                }
+                val list = requireNotNull(device.findObject(By.scrollable(true))) {
+                    "집안일 템플릿 목록을 찾을 수 없습니다."
+                }
+                list.scroll(direction, 0.25f)
                 device.waitForIdle()
-                option = device.wait(Until.findObject(selector), 800)
             }
         }
-        if (option == null) dumpFailedUi(name)
-        requireNotNull(option) { "QA에서 사용할 집안일 템플릿을 찾을 수 없습니다: $name" }.click()
-        device.waitForIdle()
+        dumpFailedUi(name)
+        error("QA에서 사용할 집안일 템플릿을 찾을 수 없습니다: $name")
     }
 
     private fun completeSetupIfShown() {

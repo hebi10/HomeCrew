@@ -95,6 +95,24 @@ class HomeCrewLocalBackupTest {
     }
 
     @Test
+    fun onboardingSetupRecoversAfterHouseholdWriteFails() = runBlocking {
+        var saved: HouseholdSetup? = null
+        val dao = database.chores()
+        val interrupted = HomeCrewLocalMemberCoordinator(dao, { saved }, { false })
+        val initialSetup = runCatching { interrupted.createInitialSetup(household) }
+        assertTrue(initialSetup.exceptionOrNull() is LocalInitialSetupRecoveryRequired)
+        assertNull(saved)
+
+        val restarted = HomeCrewLocalMemberCoordinator(dao, { saved }, { restored ->
+            saved = restored
+            true
+        })
+        assertEquals(household, restarted.recoverAndLoad())
+        repository.initializeIfNeeded(household, today)
+        assertTrue(repository.snapshot().definitions.isEmpty())
+    }
+
+    @Test
     fun onboardingRestoreRecoversAfterHouseholdWriteFails() = runBlocking {
         val id = createTask()
         val occurrence = repository.snapshot().chores.first { it.definition.id == id }
@@ -110,7 +128,7 @@ class HomeCrewLocalBackupTest {
             var saved: HouseholdSetup? = null
             val interrupted = HomeCrewLocalMemberCoordinator(clean.chores(), { saved }, { false })
             val interruptedRestore = runCatching { interrupted.restoreInitialBackup(backup, today) }
-            assertTrue(interruptedRestore.exceptionOrNull() is LocalBackupRecoveryRequired)
+            assertTrue(interruptedRestore.exceptionOrNull() is LocalInitialSetupRecoveryRequired)
             assertNull(saved)
 
             val restarted = HomeCrewLocalMemberCoordinator(clean.chores(), { saved }, { restored ->
