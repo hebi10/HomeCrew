@@ -25,5 +25,25 @@ class HomeCrewPrivacyPagesPolicyTests(unittest.TestCase):
         self.assertNotIn("로그인 기능이 없습니다", policy)
 
 
+    def test_live_scope_and_reciprocal_deletion_routes(self):
+        policy = (ROOT / "docs/privacy-policy.html").read_text(encoding="utf-8")
+        deletion = (ROOT / "docs/delete-account.html").read_text(encoding="utf-8")
+        self.assertNotIn("시행 예정일", policy)
+        self.assertNotIn("향후 테스트 버전", policy)
+        self.assertIn("알림 권한", policy)
+        self.assertIn("자동으로 전송되지 않습니다", policy)
+        self.assertIn("암호화되지 않", policy)
+        self.assertIn('href="privacy-policy.html"', deletion)
+        self.assertIn("설정 → 계정 → 계정 삭제", deletion)
+        self.assertIn("Google 계정 자체는 삭제하지 않습니다", deletion)
+        self.assertIn("공동 공간", deletion)
+        self.assertIn("본인 확인", deletion)
+        for page in (policy, deletion):
+            self.assertIn("com.hebi.homecrew", page)
+            self.assertIn("hebi10", page)
+            self.assertIn("JSON", page)
+            self.assertIn("mailto:", page)
+
+
 if __name__ == "__main__":
     unittest.main()
