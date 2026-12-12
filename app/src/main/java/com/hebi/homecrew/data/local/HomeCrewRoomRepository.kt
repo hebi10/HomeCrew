@@ -254,6 +254,17 @@ class HomeCrewRoomRepository(
         CompletionChange(previous, saved)
     }
 
+    internal suspend fun correctPerformer(
+        expected: DemoChore, replacement: String, members: List<String>
+    ) = guardedLocalWrite(dao) {
+        require(expected.completed && replacement in members)
+        val row = checkNotNull(dao.findOccurrence(expected.id))
+        check(row.completed && row.completedBy == expected.completedBy &&
+            row.completedAtEpochMillis == expected.completedAtEpochMillis &&
+            row.scheduledEpochDay == expected.date.toEpochDay() && row.definitionId == expected.definition.id)
+        dao.upsertOccurrences(listOf(row.copy(completedBy = replacement)))
+    }
+
     internal suspend fun undoCompletion(change: CompletionChange): Boolean = guardedLocalWrite(dao) {
         if (dao.findOccurrence(change.saved.id) != change.saved) return@guardedLocalWrite false
         dao.upsertOccurrences(listOf(change.previous))

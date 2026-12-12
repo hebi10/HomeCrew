@@ -56,7 +56,9 @@ fun HomeCrewChoreDetailScreen(
     onToggle: (String) -> Unit,
     onSelectOccurrence: (String) -> Unit,
     onDelete: () -> Unit,
-    onSkip: (String, String?) -> Unit = { _, _ -> }
+    onSkip: (String, String?) -> Unit = { _, _ -> },
+    members: List<String> = emptyList(),
+    onCorrectPerformer: (DemoChore, String) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onBack)
     val palette = LocalHomeCrewColors.current
@@ -67,9 +69,35 @@ fun HomeCrewChoreDetailScreen(
     val finished = recentCompletedChoreOccurrences(occurrences)
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var editingPerformer by rememberSaveable(selected?.id, selected?.completedBy, selected?.completedAtEpochMillis) {
+        mutableStateOf(false)
+    }
     var showingDelete by rememberSaveable { mutableStateOf(false) }
     var showingSkip by rememberSaveable { mutableStateOf(false) }
     var skipReason by rememberSaveable { mutableStateOf("") }
+
+    if (editingPerformer && selected != null && selected.completed) {
+        AlertDialog(
+            onDismissRequest = { editingPerformer = false },
+            title = { Text("직접 완료한 사람") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(members.size) { index ->
+                        val member = members[index]
+                        TextButton(
+                            onClick = {
+                                editingPerformer = false
+                                onCorrectPerformer(selected, member)
+                            },
+                            enabled = member != selected.completedBy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(member) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editingPerformer = false }) { Text("취소") } }
+        )
+    }
 
     fun selectOccurrence(id: String) {
         onSelectOccurrence(id)
@@ -128,6 +156,9 @@ fun HomeCrewChoreDetailScreen(
                                     "실제 완료자: ${selected.completedBy?.takeIf { it.isNotBlank() } ?: "기록 없음"}",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
+                                if (members.any { it != selected.completedBy }) {
+                                    TextButton(onClick = { editingPerformer = true }) { Text("완료자 변경") }
+                                }
                                 recordedCompletionTime(
                                     selected.completedAtEpochMillis, ZoneId.systemDefault()
                                 )?.let { dateTime ->

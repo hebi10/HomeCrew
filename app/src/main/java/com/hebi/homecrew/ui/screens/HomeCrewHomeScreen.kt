@@ -265,7 +265,7 @@ fun HomeCrewHomeScreen(
                                     Text("남은 할 일 ${memberRemaining}개", style = MaterialTheme.typography.bodySmall,
                                         color = palette.muted)
                                 }
-                                Text("완료 ${memberSummary.completed}/${memberSummary.total}",
+                                Text("배정분 완료 ${memberSummary.completed}/${memberSummary.total}",
                                     color = if (memberSummary.total > 0 && memberSummary.completed == memberSummary.total)
                                         palette.success else palette.ink,
                                     style = MaterialTheme.typography.labelLarge)

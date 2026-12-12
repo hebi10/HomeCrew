@@ -44,6 +44,15 @@ class HomeCrewQuickCompletionUndoTest {
             repository.toggleCompleted(dishes.id, "나")
             assertFalse(repository.undoCompletion(laterChange))
             assertEquals("나", dao.findOccurrence(dishes.id)?.completedBy)
+
+            val beforeCorrection = repository.snapshot().chores.single { it.id == dishes.id }
+            val members = listOf("나", "지민")
+            repository.correctPerformer(beforeCorrection, "지민", members)
+            val corrected = repository.snapshot().chores.single { it.id == dishes.id }
+            assertEquals(beforeCorrection.copy(completedBy = "지민"), corrected)
+            assertTrue(runCatching { repository.correctPerformer(beforeCorrection, "나", members) }.isFailure)
+            assertTrue(runCatching { repository.correctPerformer(corrected, "미등록", members) }.isFailure)
+            assertEquals("지민", dao.findOccurrence(dishes.id)?.completedBy)
         } finally {
             database.close()
         }

@@ -338,6 +338,8 @@ fun HomeCrewMainScreens(
                     today = currentDate,
                     selectedOccurrenceId = selectedOccurrenceId,
                     actingMember = currentMember,
+                    members = memberNames,
+                    onCorrectPerformer = viewModel::correctPerformer,
                     onBack = { page = ChorePage.MAIN },
                     onEdit = ::openEdit,
                     onToggle = { id -> viewModel.toggleCompleted(id, currentMember) },
