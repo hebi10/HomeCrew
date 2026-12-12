@@ -1,5 +1,9 @@
 package com.hebi.homecrew
 
+import android.content.Intent
+import androidx.compose.runtime.CompositionLocalProvider
+import com.hebi.homecrew.update.LocalPlayUpdates
+import com.hebi.homecrew.update.PlayUpdates
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,8 +40,10 @@ import com.hebi.homecrew.ui.theme.ThemeMode
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
+    private lateinit var playUpdates: PlayUpdates
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        playUpdates = PlayUpdates(this, savedInstanceState)
         HomeCrewReminderScheduler.apply(applicationContext)
         com.hebi.homecrew.reminder.HomeCrewChoreReminders.schedule(applicationContext)
         enableEdgeToEdge()
@@ -120,40 +126,67 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 } else {
-                    HomeCrewMainScreens(
-                        themeMode = selectedTheme,
-                        onThemeModeChange = { mode ->
-                            selectedTheme = mode
-                            themePreferences.edit().putString("theme_mode", mode.name).apply()
-                        },
-                        householdSetup = household,
-                        onHouseholdChange = { changed ->
-                            if (changingMember || !ready) false
-                            else localStore.save(changed).also { saved -> if (saved) household = changed }
-                        },
-                        onLocalMemberChange = { member, replacement ->
-                            if (changingMember || !ready) "다른 저장 작업을 확인해 주세요."
-                            else {
-                                changingMember = true
-                                try {
-                                    household = memberCoordinator.change(checkNotNull(household), member, replacement)
-                                    null
-                                } catch (error: LocalMemberChangeRejected) {
-                                    error.userMessage
-                                } catch (error: CancellationException) {
-                                    throw error
-                                } catch (_: Exception) {
-                                    // A Room commit may already have happened. Re-enter the
-                                    // fail-closed recovery screen before exposing the old setup.
-                                    ready = false
-                                    recoveryAttempt++
-                                    "저장 상태를 다시 확인합니다."
-                                } finally { changingMember = false }
+                    CompositionLocalProvider(LocalPlayUpdates provides playUpdates) {
+                        HomeCrewMainScreens(
+                            themeMode = selectedTheme,
+                            onThemeModeChange = { mode ->
+                                selectedTheme = mode
+                                themePreferences.edit().putString("theme_mode", mode.name).apply()
+                            },
+                            householdSetup = household,
+                            onHouseholdChange = { changed ->
+                                if (changingMember || !ready) false
+                                else localStore.save(changed).also { saved -> if (saved) household = changed }
+                            },
+                            onLocalMemberChange = { member, replacement ->
+                                if (changingMember || !ready) "다른 저장 작업을 확인해 주세요."
+                                else {
+                                    changingMember = true
+                                    try {
+                                        household = memberCoordinator.change(checkNotNull(household), member, replacement)
+                                        null
+                                    } catch (error: LocalMemberChangeRejected) {
+                                        error.userMessage
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (_: Exception) {
+                                        // A Room commit may already have happened. Re-enter the
+                                        // fail-closed recovery screen before exposing the old setup.
+                                        ready = false
+                                        recoveryAttempt++
+                                        "저장 상태를 다시 확인합니다."
+                                    } finally { changingMember = false }
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        playUpdates.resume()
+    }
+
+    override fun onPause() {
+        playUpdates.pause()
+        super.onPause()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        playUpdates.result(requestCode, resultCode)
+    }
+
+    override fun onDestroy() {
+        playUpdates.close()
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        playUpdates.save(outState)
+        super.onSaveInstanceState(outState)
     }
 }
