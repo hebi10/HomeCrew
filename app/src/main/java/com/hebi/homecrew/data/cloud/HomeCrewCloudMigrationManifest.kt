@@ -1,5 +1,6 @@
 package com.hebi.homecrew.data.cloud
 
+import com.hebi.homecrew.data.local.ENDED_REPEAT_MODE
 import com.hebi.homecrew.data.local.HomeCrewRows
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import com.hebi.homecrew.ui.setup.validateHouseholdSetup
@@ -132,9 +133,16 @@ internal fun prepareLocalMigration(
         require(members.map { it.position } == members.indices.toList())
         require(members.isNotEmpty() && members.map { it.memberName }.distinct().size == members.size)
         require(definition.defaultOwner in members.map { it.memberName })
+        // The remote schedule supports NONE, but no ENDED. Use a retained occurrence
+        // as its anchor so a refill cannot create a new task on the original start day.
+        val ended = definition.repeatMode == ENDED_REPEAT_MODE
+        val anchor = if (ended) {
+            rows.occurrences.filter { it.definitionId == definition.id }.minOfOrNull { it.scheduledEpochDay }
+                ?: error("종료된 집안일에 이전할 기록이 없습니다.")
+        } else requireNotNull(definition.startEpochDay)
         return RemoteSchedule(
-            startEpochDay = requireNotNull(definition.startEpochDay),
-            repeatMode = definition.repeatMode,
+            startEpochDay = anchor,
+            repeatMode = if (ended) "NONE" else definition.repeatMode,
             weekdays = if (definition.repeatMode in setOf("WEEKLY", "BIWEEKLY"))
                 (1..7).filter { definition.weekdayMask and (1 shl (it - 1)) != 0 } else emptyList(),
             intervalDays = if (definition.repeatMode == "CUSTOM") definition.repeatIntervalDays else 2,

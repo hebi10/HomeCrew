@@ -113,6 +113,7 @@ class HomeCrewRoomRepository(
         today: LocalDate
     ): List<ChoreOccurrenceEntity> {
         val definitions = assembleSnapshot(rows).definitions
+        val ended = rows.definitions.filter { it.repeatMode == ENDED_REPEAT_MODE }.mapTo(hashSetOf()) { it.id }
         val storedByDefinition = rows.occurrences.groupBy { it.definitionId }
         val pointsByDefinition = rows.definitions.associate { it.id to it.points }
         val firstDay = today.toEpochDay()
@@ -128,6 +129,7 @@ class HomeCrewRoomRepository(
         val missing = mutableListOf<ChoreOccurrenceEntity>()
         val lastDay = today.plusDays(62)
         definitions.forEach { definition ->
+            if (definition.id in ended) return@forEach
             val rule = definition.recurrence ?: return@forEach
             val start = definition.startDate ?: today
             val dates = com.hebi.homecrew.ui.screens.nextChoreDates(
@@ -215,6 +217,10 @@ class HomeCrewRoomRepository(
             todayEpochDay = today.toEpochDay()
         )
         id
+    }
+
+    suspend fun endRepeat(id: String, today: LocalDate) = guardedLocalWrite(dao) {
+        dao.endRepeatAfterToday(id, today.toEpochDay(), clock())
     }
 
     suspend fun delete(id: String) = guardedLocalWrite(dao) {

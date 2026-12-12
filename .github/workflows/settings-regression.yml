@@ -63,6 +63,7 @@ jobs:
           cases = []
           if "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt" in paths:
               cases.append({"label": "repeat-first-date", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#recyclingSkipsWednesdayAndKeepsHistoryAfterReopen"})
+              cases.append({"label": "repeat-end-restore", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#endedRuleSurvivesRestoreWithoutRemovingSkippedOrCompletedDays"})
           if (prefix + "HomeCrewSharedAdditionalScreensInstrumentedTest.kt" in paths or
               any("app/src/main/java/com/hebi/homecrew/ui/screens/" + name in paths for name in
                   ["HomeCrewSharedMemberManager.kt", "HomeCrewSharedChorePreviewDialog.kt",

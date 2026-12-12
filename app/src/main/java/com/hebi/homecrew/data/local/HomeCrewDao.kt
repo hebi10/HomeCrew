@@ -79,6 +79,18 @@ abstract class HomeCrewDao {
     )
     abstract suspend fun preservedDays(id: String, todayEpochDay: Long): List<Long>
 
+    @Transaction
+    open suspend fun endRepeatAfterToday(id: String, today: Long, updatedAt: Long) {
+        val current = checkNotNull(findDefinition(id))
+        check(current.repeatMode !in setOf("NONE", ENDED_REPEAT_MODE))
+        check(preservedDays(id, today + 1).isNotEmpty())
+        upsertDefinition(current.copy(
+            repeatMode = ENDED_REPEAT_MODE, repeatLabel = "반복 종료",
+            updatedAtEpochMillis = maxOf(updatedAt, current.updatedAtEpochMillis)
+        ))
+        deleteFutureIncompleteOccurrences(id, today + 1)
+    }
+
     @Query("DELETE FROM chore_definitions WHERE id = :id")
     abstract suspend fun deleteDefinition(id: String): Int
 

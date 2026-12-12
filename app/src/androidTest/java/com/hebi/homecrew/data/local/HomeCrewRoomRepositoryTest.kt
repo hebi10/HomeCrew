@@ -87,6 +87,26 @@ class HomeCrewRoomRepositoryTest {
     }
 
     @Test
+    fun endedRuleSurvivesRestoreWithoutRemovingSkippedOrCompletedDays() = runBlocking {
+        val setup = setup(listOf("dishes"))
+        repository.initializeIfNeeded(setup, today)
+        val before = repository.snapshot().chores.sortedBy { it.date }
+        repository.toggleCompleted(before[1].id, "지민")
+        repository.toggleSkipped(before[2].id, "외출")
+        repository.endRepeat("dishes", today)
+        val backup = repository.exportBackup(setup)
+        reopenDatabase()
+        repository.restoreBackup(backup, setup, today)
+        repository.initializeIfNeeded(setup, today.plusDays(90))
+        val saved = repository.snapshot()
+        assertEquals("반복 종료", saved.definitions.single().repeat)
+        assertEquals(before.take(3).map { it.id }, saved.chores.sortedBy { it.date }.map { it.id })
+        assertEquals("지민", saved.chores.single { it.completed }.completedBy)
+        assertEquals("외출", saved.chores.single { it.skipped }.skipReason)
+        assertTrue(runCatching { repository.endRepeat("dishes", today) }.isFailure)
+    }
+
+    @Test
     fun seedRunsOnceAndCompletionSurvivesDatabaseReopen() = runBlocking {
         val household = setup(listOf("dishes", "recycle"))
         repository.initializeIfNeeded(household, today)

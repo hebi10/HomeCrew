@@ -340,6 +340,20 @@ fun HomeCrewMainScreens(
                     actingMember = currentMember,
                     members = memberNames,
                     onCorrectPerformer = viewModel::correctPerformer,
+                    onEndRepeat = {
+                        scope.launch {
+                            try {
+                                viewModel.endRepeat(definition.id)
+                                selectedOccurrenceId = null
+                                page = ChorePage.MAIN
+                                snackbar.showSnackbar("오늘 일정과 기존 기록을 남기고 반복을 종료했습니다.")
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                pageError = "반복을 종료하지 못했습니다. 다시 시도해 주세요."
+                            }
+                        }
+                    },
                     onBack = { page = ChorePage.MAIN },
                     onEdit = ::openEdit,
                     onToggle = { id -> viewModel.toggleCompleted(id, currentMember) },

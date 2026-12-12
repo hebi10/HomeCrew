@@ -215,7 +215,7 @@ object HomeCrewLocalBackup {
             it.points in 1..5 &&
             it.name.length in 1..40 && it.description.length <= 300 &&
             it.repeatIntervalDays in 1..30 &&
-            it.repeatMode in setOf("NONE", "DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM") &&
+            it.repeatMode in setOf(ENDED_REPEAT_MODE, "NONE", "DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM") &&
             it.assignmentMode in setOf("FIXED", "ROUND_ROBIN", "BALANCED") }) {
             "지원하지 않는 집안일 규칙이 포함되어 있습니다."
         }
