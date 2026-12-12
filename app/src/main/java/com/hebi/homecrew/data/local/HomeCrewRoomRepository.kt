@@ -93,10 +93,7 @@ class HomeCrewRoomRepository(
                 repeat = repeat,
                 assignment = assignment
             )
-            val generated = previewDraftInstances(draft, today)
-            val initialOccurrence = original.copy(definition = definition)
-            instances += (listOf(initialOccurrence) + generated)
-                .distinctBy { it.id }.map { it.asEntity() }
+            instances += previewDraftInstances(draft, today).map { it.asEntity() }
         }
         dao.seedOnce(definitions, people, instances)
         extendUpcomingLocked(today)

@@ -48,4 +48,18 @@ class HouseholdSetupTest {
         assertTrue(chores.all { !it.completed && it.date == date })
         assertTrue(previewChoresForSetup(setup.copy(selectedTemplateIds = emptyList()), date).isEmpty())
     }
+
+    @Test
+    fun recyclingStartsOnTheFirstMatchingDateWithoutChangingOtherAssignments() {
+        val setup = HouseholdSetup("우리 집", listOf("나", "친구"), "나", listOf("dishes", "recycle"))
+        val monday = LocalDate.of(2026, 11, 30)
+        listOf(1L, 0L, 2L, 1L, 0L, 3L, 2L).forEachIndexed { index, offset ->
+            val start = monday.plusDays(index.toLong())
+            val (dishes, recycling) = previewChoresForSetup(setup, start)
+            assertEquals(start, dishes.date)
+            assertEquals(start.plusDays(offset), recycling.date)
+            assertEquals("recycle-" + recycling.date.toEpochDay(), recycling.id)
+            assertEquals("친구", recycling.definition.owner)
+        }
+    }
 }
