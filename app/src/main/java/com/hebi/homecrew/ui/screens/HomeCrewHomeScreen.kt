@@ -84,6 +84,7 @@ fun HomeCrewHomeScreen(
         else -> "${otherRemaining}개 남음"
     }
     val overdueCount = chores.count { demoChoreStatus(it, today) == ChoreStatus.OVERDUE }
+    val openSharedSpace = rememberSharedSpaceAction()
     var memberMenuOpen by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -143,6 +144,14 @@ fun HomeCrewHomeScreen(
                         themeIcon,
                         contentDescription = "테마 전환 · 현재 ${themeMode.label}"
                     )
+                }
+            }
+        }
+        if (openSharedSpace != null) {
+            item {
+                TextButton(onClick = openSharedSpace,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
+                    Text("친구·가족과 함께하기")
                 }
             }
         }
