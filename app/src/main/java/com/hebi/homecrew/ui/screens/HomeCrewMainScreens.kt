@@ -268,6 +268,7 @@ fun HomeCrewMainScreens(
                                 canShowPlayUpdate = {
                                     page == ChorePage.MAIN && tab == HomeTab.HOME && !confirmDiscard &&
                                         pageError == null && operationError == null && loadError == null &&
+                                        editor == null && saveState !is EditorSaveState.Saving &&
                                         viewModel.canChangeLocalMembers() && snackbar.currentSnackbarData == null
                                 },
                                 onOpenOverdue = {
