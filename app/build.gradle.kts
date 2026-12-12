@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -8,6 +10,38 @@ plugins {
 val hasFirebaseConfig = layout.projectDirectory.file("google-services.json").asFile.isFile
 if (hasFirebaseConfig) {
     apply(plugin = "com.google.gms.google-services")
+}
+
+// An isolated QA install must never share the Play package or point to its backend.
+val friendsTest = providers.gradleProperty("homecrewFriendsTest").orNull == "true"
+if (friendsTest) {
+    val expected = providers.gradleProperty("homecrewSharedHouseholdsPreviewProject").orNull.orEmpty()
+    require(providers.gradleProperty("homecrewSharedHouseholdsPreview").orNull == "true" &&
+        expected.matches(Regex("[a-z][a-z0-9-]{4,29}")) && expected != "homecrew-1b14b") {
+        "Friends QA requires an explicit non-production preview project"
+    }
+    val config = layout.projectDirectory.file("google-services.json").asFile
+    val validClient = runCatching {
+        val json = JsonSlurper().parse(config) as Map<*, *>
+        val project = json["project_info"] as Map<*, *>
+        val client = (json["client"] as List<*>).map { it as Map<*, *> }.single {
+            val info = it["client_info"] as Map<*, *>
+            val android = info["android_client_info"] as Map<*, *>
+            android["package_name"] == "com.hebi.homecrew.friends"
+        }
+        val oauth = (client["oauth_client"] as List<*>).map { it as Map<*, *> }
+        project["project_id"] == expected &&
+            oauth.any { it["client_type"] == 3 && !(it["client_id"] as? String).isNullOrBlank() } &&
+            oauth.any { it["client_type"] == 1 &&
+                (it["android_info"] as? Map<*, *>)?.get("package_name") == "com.hebi.homecrew.friends" }
+    }.getOrDefault(false)
+    require(validClient && !file("src/debug/google-services.json").exists() &&
+        !file("debug/google-services.json").exists() && !file("src/google-services.json").exists()) {
+        "Friends QA needs a matching isolated Android and Web OAuth configuration in app/google-services.json"
+    }
+    tasks.configureEach {
+        if (name == "preReleaseBuild") doFirst { error("Friends QA is debug-only") }
+    }
 }
 
 val releaseSigningNames = listOf(
@@ -35,6 +69,10 @@ android {
         }
     }
 
+    if (friendsTest) {
+        sourceSets.named("debug") { res.srcDir("src/friendsTest/res") }
+    }
+
     defaultConfig {
         applicationId = "com.hebi.homecrew"
         minSdk = 26
@@ -59,6 +97,7 @@ android {
 
     buildTypes {
         debug {
+            if (friendsTest) applicationIdSuffix = ".friends"
             resValue(
                 "bool",
                 "homecrew_shared_households_preview",
