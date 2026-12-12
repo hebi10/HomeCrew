@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Tune
@@ -24,7 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,7 +58,8 @@ fun HomeCrewChoresScreen(
     onAdd: () -> Unit,
     definitions: List<ChoreDefinition> = chores.map { it.definition }.distinctBy { it.id },
     members: List<String> = listOf("나", "지민"),
-    onDataManagement: () -> Unit = {}
+    onDataManagement: () -> Unit = {},
+    openOverdueRequest: Int = 0
 ) {
     val palette = LocalHomeCrewColors.current
     var search by rememberSaveable { mutableStateOf("") }
@@ -65,6 +69,8 @@ fun HomeCrewChoresScreen(
     var repeatFilter by rememberSaveable { mutableStateOf(ChoreListRepeatFilter.ALL) }
     var sortMode by rememberSaveable { mutableStateOf(ChoreListSort.NAME) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    var appliedOverdueRequest by rememberSaveable { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
 
     val visibleCategory = category.takeIf { selected ->
         selected == CHORE_LIST_ALL || definitions.any { it.category == selected }
@@ -90,8 +96,19 @@ fun HomeCrewChoresScreen(
         sortMode = ChoreListSort.NAME
     }
 
+    LaunchedEffect(openOverdueRequest) {
+        if (openOverdueRequest != appliedOverdueRequest) {
+            clearFilters()
+            status = ChoreStatus.OVERDUE.label
+            filtersExpanded = false
+            appliedOverdueRequest = openOverdueRequest
+            listState.scrollToItem(0)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("homecrew-chores-list"),
+        state = listState,
         contentPadding = PaddingValues(
             horizontal = HomeCrewDimensions.screenPadding,
             vertical = HomeCrewDimensions.space16

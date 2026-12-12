@@ -38,7 +38,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.hebi.homecrew.ui.components.HomeCrewEmptyState
 import com.hebi.homecrew.ui.components.HomeCrewProgressCard
+import com.hebi.homecrew.ui.model.ChoreStatus
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
@@ -58,7 +60,9 @@ fun HomeCrewHomeScreen(
     onCycleTheme: () -> Unit,
     onOpenSettings: () -> Unit = {},
     householdName: String = "우리 집",
-    members: List<String> = listOf("나", "지민")
+    members: List<String> = listOf("나", "지민"),
+    hasRegisteredChores: Boolean = chores.isNotEmpty(),
+    onOpenOverdue: () -> Unit = {}
 ) {
     val palette = LocalHomeCrewColors.current
     val todayChores = tasksForDay(chores, today)
@@ -79,6 +83,7 @@ fun HomeCrewHomeScreen(
         otherRemaining == 0 -> if (others.any { it.skipped }) "남은 할 일 없음" else "모두 완료"
         else -> "${otherRemaining}개 남음"
     }
+    val overdueCount = chores.count { demoChoreStatus(it, today) == ChoreStatus.OVERDUE }
     var memberMenuOpen by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -141,6 +146,17 @@ fun HomeCrewHomeScreen(
                 }
             }
         }
+        if (!hasRegisteredChores) {
+            item {
+                HomeCrewEmptyState(
+                    title = "아직 등록된 집안일이 없습니다",
+                    description = "첫 집안일을 추가하고 담당자와 반복 일정을 정해 보세요.",
+                    actionLabel = "첫 집안일 추가",
+                    onAction = onAdd
+                )
+            }
+            return@LazyColumn
+        }
         item {
             HomeCrewProgressCard(summary.completed, summary.total, showHouse = true)
         }
@@ -177,7 +193,8 @@ fun HomeCrewHomeScreen(
         if (myChores.isEmpty()) {
             item {
                 Text(
-                    "선택한 구성원에게 배정된 집안일이 없습니다.",
+                    if (todayChores.isEmpty()) "오늘 예정된 집안일이 없습니다."
+                    else "오늘 선택한 구성원에게 배정된 집안일이 없습니다.",
                     modifier = Modifier.padding(vertical = HomeCrewDimensions.space12),
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.muted
@@ -219,6 +236,16 @@ fun HomeCrewHomeScreen(
                         onDetails = { onDetails(task) },
                         useHomeCard = true,
                     )
+                }
+            }
+        }
+        if (overdueCount > 0) {
+            item {
+                TextButton(
+                    onClick = onOpenOverdue,
+                    modifier = Modifier.heightIn(min = HomeCrewDimensions.touchTarget)
+                ) {
+                    Text("지난 미완료 ${overdueCount}건")
                 }
             }
         }

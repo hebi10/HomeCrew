@@ -31,8 +31,6 @@ import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,7 +83,7 @@ fun HomeCrewLocalDataScreen(
                         val stream = checkNotNull(context.contentResolver.openInputStream(uri)) {
                             "파일을 열 수 없습니다."
                         }
-                        stream.use(::readLimitedBackup)
+                        stream.use(HomeCrewLocalBackup::read)
                     }
                 } catch (error: Exception) {
                     pendingRestore = null
@@ -197,18 +195,4 @@ fun HomeCrewLocalDataScreen(
             }
         )
     }
-}
-
-private fun readLimitedBackup(stream: InputStream): String {
-    val output = ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    while (true) {
-        val count = stream.read(buffer)
-        if (count < 0) break
-        require(output.size() + count <= HomeCrewLocalBackup.MAX_BYTES) {
-            "백업 크기 제한을 초과했습니다."
-        }
-        output.write(buffer, 0, count)
-    }
-    return output.toString(Charsets.UTF_8.name())
 }

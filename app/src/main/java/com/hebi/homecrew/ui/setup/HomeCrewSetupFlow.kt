@@ -1,6 +1,8 @@
 package com.hebi.homecrew.ui.setup
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -35,15 +38,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.hebi.homecrew.data.local.HomeCrewLocalBackup
+import com.hebi.homecrew.data.local.PreparedLocalBackup
 import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
 import com.hebi.homecrew.ui.components.HomeCrewTextField
@@ -51,21 +59,53 @@ import com.hebi.homecrew.ui.screens.BorderedSection
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val soloHousehold = HouseholdSetup("우리 집", listOf("나"), "나", emptyList())
 
 @Composable
-fun HomeCrewSetupFlow(
-    onFinished: (HouseholdSetup) -> Boolean,
-    initialStep: Int = 0
+internal fun HomeCrewSetupFlow(
+    onFinished: suspend (HouseholdSetup) -> Unit,
+    initialStep: Int = 0,
+    onRestoreBackup: (suspend (PreparedLocalBackup) -> Unit)? = null
 ) {
     val palette = LocalHomeCrewColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableStateOf(initialStep) }
-    var homeName by rememberSaveable { mutableStateOf("우리 집") }
-    var members by rememberSaveable { mutableStateOf(listOf("나")) }
-    var defaultMember by rememberSaveable { mutableStateOf("나") }
+    var homeName by rememberSaveable { mutableStateOf(soloHousehold.homeName) }
+    var members by rememberSaveable { mutableStateOf(soloHousehold.members) }
+    var defaultMember by rememberSaveable { mutableStateOf(soloHousehold.defaultMember) }
     var memberInput by rememberSaveable { mutableStateOf("") }
     var editingIndex by rememberSaveable { mutableStateOf(-1) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingBackup by remember { mutableStateOf<PreparedLocalBackup?>(null) }
+    var workingMessage by remember { mutableStateOf<String?>(null) }
+
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            workingMessage = "백업을 확인하는 중…"
+            error = null
+            try {
+                pendingBackup = withContext(Dispatchers.IO) {
+                    val stream = checkNotNull(context.contentResolver.openInputStream(uri))
+                    stream.use { HomeCrewLocalBackup.prepareForSetup(HomeCrewLocalBackup.read(it)) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (invalid: IllegalArgumentException) {
+                error = invalid.message ?: "올바른 HomeCrew 백업 파일을 선택해 주세요."
+            } catch (_: Exception) {
+                error = "백업 파일을 열지 못했습니다. 다시 선택해 주세요."
+            } finally {
+                workingMessage = null
+            }
+        }
+    }
 
     val goBack: () -> Unit = {
         if (step > 0) {
@@ -73,17 +113,30 @@ fun HomeCrewSetupFlow(
             error = null
         }
     }
-    BackHandler(enabled = step > 0, onBack = goBack)
-
-    fun finishSetup(templateIds: List<String>) {
-        val result = HouseholdSetup(
-            homeName = homeName.trim(),
-            members = members,
-            defaultMember = defaultMember,
-            selectedTemplateIds = templateIds
-        )
-        error = if (onFinished(result)) null else "설정을 저장하지 못했습니다. 다시 시도해 주세요."
+    BackHandler(enabled = step > 0 || workingMessage != null) {
+        if (workingMessage == null) goBack()
     }
+
+    fun submitSetup(setup: HouseholdSetup) {
+        if (workingMessage != null) return
+        workingMessage = "집 설정을 저장하는 중…"
+        error = null
+        scope.launch {
+            try {
+                onFinished(setup)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "설정을 저장하지 못했습니다. 다시 시도해 주세요."
+            } finally {
+                workingMessage = null
+            }
+        }
+    }
+
+    fun finishSetup(templateIds: List<String>) = submitSetup(
+        HouseholdSetup(homeName.trim(), members, defaultMember, templateIds)
+    )
 
     fun next() {
         error = null
@@ -124,24 +177,38 @@ fun HomeCrewSetupFlow(
                 if (step == 3 && selectedIds.isNotEmpty()) {
                     TextButton(
                         onClick = { finishSetup(emptyList()) },
+                        enabled = workingMessage == null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("템플릿 없이 건너뛰기")
                     }
                 }
                 val primaryButtonLabel = when (step) {
-                    0 -> "시작하기"
+                    0 -> "혼자 바로 시작"
                     1, 2 -> "다음"
                     else -> if (selectedIds.isEmpty()) "건너뛰고 홈 보기"
                     else "선택한 집안일로 시작"
                 }
                 HomeCrewPrimaryButton(
                     text = primaryButtonLabel,
-                    onClick = ::next,
+                    enabled = workingMessage == null,
+                    onClick = { if (step == 0) submitSetup(soloHousehold) else next() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics { contentDescription = primaryButtonLabel }
                 )
+                if (step == 0) {
+                    TextButton(onClick = ::next, enabled = workingMessage == null,
+                        modifier = Modifier.fillMaxWidth()) { Text("집·구성원 설정") }
+                    if (onRestoreBackup != null) {
+                        TextButton(
+                            onClick = { openBackup.launch(arrayOf("application/json", "text/plain")) },
+                            enabled = workingMessage == null,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("백업에서 시작") }
+                    }
+                }
+                workingMessage?.let { Text(it, color = palette.muted) }
                 if (error != null) {
                     Text(
                         text = requireNotNull(error),
@@ -165,7 +232,7 @@ fun HomeCrewSetupFlow(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = goBack) { Text("이전") }
+                    TextButton(onClick = goBack, enabled = workingMessage == null) { Text("이전") }
                     Spacer(Modifier.weight(1f))
                     Text(
                         "$step / 3",
@@ -187,7 +254,7 @@ fun HomeCrewSetupFlow(
                     Text("HomeCrew", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     SetupTitle(
                         title = "함께 관리하는 우리 집",
-                        subtitle = "한 기기에서 우리 집의 할 일과 분담 현황을 확인합니다."
+                        subtitle = "한 기기에서 오늘 할 일과 구성원별 분담을 관리합니다."
                     )
                     listOf(
                         "오늘의 할 일" to "남은 집안일을 한눈에 확인합니다.",
@@ -383,6 +450,42 @@ fun HomeCrewSetupFlow(
             }
         }
     }
+
+    val backup = pendingBackup
+    if (backup != null && onRestoreBackup != null) {
+        AlertDialog(
+            onDismissRequest = { pendingBackup = null },
+            title = { Text("이 백업으로 시작할까요?") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
+                ) {
+                    Text(backup.household.homeName, style = MaterialTheme.typography.titleMedium)
+                    Text("구성원 ${backup.household.members.size}명 · ${backup.household.members.joinToString()}")
+                    Text("집안일 ${backup.rows.definitions.size}개 · 회차 기록 ${backup.rows.occurrences.size}개")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingBackup = null
+                    workingMessage = "백업을 복원하는 중…"
+                    scope.launch {
+                        try {
+                            onRestoreBackup(backup)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            error = "백업을 복원하지 못했습니다. 다시 선택해 주세요."
+                        } finally {
+                            workingMessage = null
+                        }
+                    }
+                }) { Text("백업 복원") }
+            },
+            dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text("취소") } }
+        )
+    }
 }
 
 @Composable
@@ -402,7 +505,7 @@ private fun SetupTitle(title: String, subtitle: String) {
 @Composable
 private fun PreviewSetupIntro() {
     HomeCrewTheme(darkTheme = false) {
-        HomeCrewSetupFlow(onFinished = { true })
+        HomeCrewSetupFlow(onFinished = {}, onRestoreBackup = {})
     }
 }
 
@@ -410,6 +513,6 @@ private fun PreviewSetupIntro() {
 @Composable
 private fun PreviewSetupMembersDark() {
     HomeCrewTheme(darkTheme = true) {
-        HomeCrewSetupFlow(onFinished = { true }, initialStep = 2)
+        HomeCrewSetupFlow(onFinished = {}, initialStep = 2)
     }
 }

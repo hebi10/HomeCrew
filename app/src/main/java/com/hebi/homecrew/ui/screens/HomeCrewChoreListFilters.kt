@@ -77,7 +77,7 @@ internal fun choreListEntries(
     val occurrencesByDefinition = instances.groupBy { it.definition.id }
     return definitions.distinctBy { it.id }.map { definition ->
         val records = occurrencesByDefinition[definition.id].orEmpty()
-        val overdue = records.filter { !it.completed && !it.skipped && it.date.isBefore(today) }
+        val overdue = records.filter { demoChoreStatus(it, today) == ChoreStatus.OVERDUE }
         ChoreListEntry(
             definition = definition,
             todayOccurrence = records.firstOrNull { it.date == today },

@@ -242,7 +242,7 @@ internal fun HomeCrewAccountContent(
 
         if (onOpenSharedHouseholds == null) {
             Text(
-                "Google 로그인은 계정 인증만 연결합니다. 집안일·구성원·완료 기록은 아직 다른 기기로 공유되지 않습니다.",
+                "Google 로그인은 선택 사항입니다. 집안일과 완료 기록은 이 기기에 저장됩니다. 기기를 바꿀 때는 백업 파일로 기록을 옮길 수 있습니다.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.muted
             )

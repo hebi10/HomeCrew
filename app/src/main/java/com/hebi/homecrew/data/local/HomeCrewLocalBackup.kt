@@ -1,6 +1,9 @@
 package com.hebi.homecrew.data.local
 
 import com.hebi.homecrew.ui.setup.HouseholdSetup
+import com.hebi.homecrew.ui.setup.validateHouseholdSetup
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -10,6 +13,8 @@ import java.time.LocalDate
  * Versioned, user-selected local backup. No credentials or device-specific paths are stored.
  * Import validates every row before the caller begins the replacement transaction.
  */
+internal data class PreparedLocalBackup(val household: HouseholdSetup, val rows: HomeCrewRows)
+
 object HomeCrewLocalBackup {
     private const val FORMAT = "homecrew-local"
     private const val VERSION = 1
@@ -25,6 +30,7 @@ object HomeCrewLocalBackup {
             .put("version", VERSION)
             .put("homeName", household.homeName)
             .put("householdMembers", JSONArray(household.members))
+            .put("defaultMember", household.defaultMember)
         val definitions = JSONArray()
         rows.definitions.forEach { item ->
             definitions.put(
@@ -82,7 +88,23 @@ object HomeCrewLocalBackup {
         return output
     }
 
-    fun decode(content: String, household: HouseholdSetup): HomeCrewRows {
+    internal fun read(stream: InputStream): String {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            require(output.size() + count <= MAX_BYTES) { "백업 크기 제한을 초과했습니다." }
+            output.write(buffer, 0, count)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    fun decode(content: String, household: HouseholdSetup): HomeCrewRows = decodeBackup(content, household).rows
+
+    internal fun prepareForSetup(content: String): PreparedLocalBackup = decodeBackup(content, null)
+
+    private fun decodeBackup(content: String, existingHousehold: HouseholdSetup?): PreparedLocalBackup {
         require(content.toByteArray(Charsets.UTF_8).size in 1..MAX_BYTES) {
             "백업 파일 크기가 허용 범위를 벗어났습니다."
         }
@@ -92,10 +114,21 @@ object HomeCrewLocalBackup {
                 "지원하지 않는 HomeCrew 백업 형식입니다."
             }
             val members = root.getJSONArray("householdMembers")
-            val backedUpMembers = (0 until members.length()).map { members.getString(it) }
-            require(root.getString("homeName") == household.homeName &&
-                backedUpMembers == household.members) {
-                "집 이름과 구성원 순서가 백업 당시와 일치해야 복원할 수 있습니다."
+            val backedUpMembers = List(members.length(), members::getString)
+            val homeName = root.getString("homeName")
+            val household = if (existingHousehold == null) {
+                HouseholdSetup(homeName, backedUpMembers,
+                    root.optionalString("defaultMember") ?: backedUpMembers.firstOrNull().orEmpty(),
+                    emptyList()).also { setup ->
+                    require(validateHouseholdSetup(setup) && homeName.trim() == homeName) {
+                        "백업에 유효한 집 이름과 구성원이 있어야 합니다."
+                    }
+                }
+            } else {
+                require(homeName == existingHousehold.homeName && backedUpMembers == existingHousehold.members) {
+                    "집 이름과 구성원 순서가 백업 당시와 일치해야 복원할 수 있습니다."
+                }
+                existingHousehold
             }
             val definitions = root.getJSONArray("definitions")
             val assignments = root.getJSONArray("assignmentMembers")
@@ -154,7 +187,7 @@ object HomeCrewLocalBackup {
                 }
             )
             validateRows(result)
-            return result
+            return PreparedLocalBackup(household, result)
         } catch (error: JSONException) {
             throw IllegalArgumentException("백업 파일이 올바르지 않거나 손상되었습니다.", error)
         }

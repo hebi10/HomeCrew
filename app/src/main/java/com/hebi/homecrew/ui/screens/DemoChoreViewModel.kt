@@ -295,32 +295,64 @@ class DemoChoreViewModel(
         }
     }
 
-    fun toggleCompleted(id: String, actingMember: String = "나") {
+    fun toggleCompleted(
+        id: String,
+        actingMember: String = "나",
+        onSaved: ((completedBy: String?, undo: () -> Unit) -> Unit)? = null
+    ) {
         val repository = roomRepository
         if (repository == null) {
-            _chores.update { current ->
-                current.map { chore ->
-                    if (chore.id == id) {
-                        val nextCompleted = !chore.completed
-                        chore.copy(
-                            completed = nextCompleted,
-                            completedAtEpochMillis = if (nextCompleted) System.currentTimeMillis() else null,
-                            completedBy = if (nextCompleted) actingMember else null
-                        )
-                    } else chore
-                }
+            val previous = _chores.value.firstOrNull { it.id == id } ?: return
+            val nextCompleted = !previous.completed
+            val saved = previous.copy(
+                completed = nextCompleted,
+                completedAtEpochMillis = if (nextCompleted) System.currentTimeMillis() else null,
+                completedBy = if (nextCompleted) actingMember else null,
+                skippedAtEpochMillis = null,
+                skipReason = null
+            )
+            _chores.update { current -> current.map { if (it.id == id) saved else it } }
+            onSaved?.invoke(saved.completedBy) {
+                _chores.update { current -> current.map { if (it == saved) previous else it } }
             }
             return
         }
         if (!pendingToggles.add(id)) return
         viewModelScope.launch {
-            try {
-                repository.toggleCompleted(id, actingMember)
+            val change = try {
+                val saved = repository.toggleCompletedWithUndo(id, actingMember)
                 applySnapshot(repository.snapshot())
+                saved
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 _operationError.value = "완료 상태를 저장하지 못했습니다. 다시 시도해 주세요."
+                null
+            } finally {
+                pendingToggles.remove(id)
+            }
+            if (change != null) onSaved?.invoke(change.saved.completedBy) {
+                undoCompletion(repository, change)
+            }
+        }
+    }
+
+    private fun undoCompletion(
+        repository: HomeCrewRoomRepository,
+        change: HomeCrewRoomRepository.CompletionChange
+    ) {
+        val id = change.saved.id
+        if (!pendingToggles.add(id)) return
+        viewModelScope.launch {
+            try {
+                if (!repository.undoCompletion(change)) {
+                    _operationError.value = "완료 기록이 이미 바뀌었습니다. 집안일 상세에서 현재 상태를 확인해 주세요."
+                }
+                applySnapshot(repository.snapshot())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _operationError.value = "완료 상태를 되돌리지 못했습니다. 다시 시도해 주세요."
             } finally {
                 pendingToggles.remove(id)
             }

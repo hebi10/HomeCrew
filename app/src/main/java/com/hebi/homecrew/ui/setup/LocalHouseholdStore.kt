@@ -11,16 +11,7 @@ class LocalHouseholdStore(context: Context) {
     fun load(): HouseholdSetup? {
         val stored = preferences.getString("household", null) ?: return null
         return try {
-            val json = JSONObject(stored)
-            val memberArray = json.getJSONArray("members")
-            val templateArray = json.getJSONArray("templates")
-            val configured = HouseholdSetup(
-                homeName = json.getString("homeName"),
-                members = (0 until memberArray.length()).map { memberArray.getString(it) },
-                defaultMember = json.getString("defaultMember"),
-                selectedTemplateIds = (0 until templateArray.length()).map { templateArray.getString(it) }
-            )
-            configured.takeIf(::validateHouseholdSetup)
+            decodeLocalHousehold(stored)
         } catch (_: JSONException) {
             null
         }
@@ -28,11 +19,25 @@ class LocalHouseholdStore(context: Context) {
 
     fun save(setup: HouseholdSetup): Boolean {
         if (!validateHouseholdSetup(setup)) return false
-        val content = JSONObject()
-            .put("homeName", setup.homeName.trim())
-            .put("members", JSONArray(setup.members))
-            .put("defaultMember", setup.defaultMember)
-            .put("templates", JSONArray(setup.selectedTemplateIds))
-        return preferences.edit().putString("household", content.toString()).commit()
+        return preferences.edit().putString("household", encodeLocalHousehold(setup)).commit()
     }
+}
+
+internal fun encodeLocalHousehold(setup: HouseholdSetup): String = JSONObject()
+    .put("homeName", setup.homeName.trim())
+    .put("members", JSONArray(setup.members))
+    .put("defaultMember", setup.defaultMember)
+    .put("templates", JSONArray(setup.selectedTemplateIds))
+    .toString()
+
+internal fun decodeLocalHousehold(stored: String): HouseholdSetup? {
+    val json = JSONObject(stored)
+    val members = json.getJSONArray("members")
+    val templates = json.getJSONArray("templates")
+    return HouseholdSetup(
+        homeName = json.getString("homeName"),
+        members = List(members.length(), members::getString),
+        defaultMember = json.getString("defaultMember"),
+        selectedTemplateIds = List(templates.length(), templates::getString)
+    ).takeIf(::validateHouseholdSetup)
 }

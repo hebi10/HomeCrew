@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +18,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +42,7 @@ import com.hebi.homecrew.ui.setup.HouseholdSetup
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import com.hebi.homecrew.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private enum class ChorePage { MAIN, DETAIL, FORM, REPEAT, ASSIGNMENT, SETTINGS, DATA }
@@ -108,8 +112,10 @@ fun HomeCrewMainScreens(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val saveableStateHolder = rememberSaveableStateHolder()
+    var quickCompletionFeedback by remember { mutableStateOf<Job?>(null) }
 
     var tab by rememberSaveable { mutableStateOf(HomeTab.HOME) }
+    var openOverdueRequest by rememberSaveable { mutableIntStateOf(0) }
     var currentMember by rememberSaveable {
         mutableStateOf(householdSetup?.defaultMember ?: "나")
     }
@@ -125,6 +131,10 @@ fun HomeCrewMainScreens(
     var formError by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     var pageError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(page) {
+        if (page != ChorePage.MAIN) quickCompletionFeedback?.cancel()
+    }
 
     LaunchedEffect(saveState) {
         when (val state = saveState) {
@@ -183,6 +193,24 @@ fun HomeCrewMainScreens(
         page = ChorePage.DETAIL
     }
 
+    fun quickToggleCompletion(id: String) {
+        val task = chores.firstOrNull { it.id == id } ?: return
+        viewModel.toggleCompleted(id, currentMember) { completedBy, undo ->
+            if (page != ChorePage.MAIN) return@toggleCompleted
+            quickCompletionFeedback?.cancel()
+            quickCompletionFeedback = scope.launch {
+                val message = if (completedBy != null) "${task.definition.name} · 완료자 $completedBy"
+                    else "${task.definition.name} · 완료 기록 취소"
+                val result = snackbar.showSnackbar(
+                    message = message,
+                    actionLabel = "실행 취소",
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) undo()
+            }
+        }
+    }
+
     fun openEdit() {
         val definition = definitions.firstOrNull { it.id == detailId } ?: return
         viewModel.openEditor(definition, memberNames)
@@ -223,7 +251,7 @@ fun HomeCrewMainScreens(
                                 currentMember = currentMember,
                                 themeMode = themeMode,
                                 onMemberSelected = { currentMember = it },
-                                onToggle = { id -> viewModel.toggleCompleted(id, currentMember) },
+                                onToggle = ::quickToggleCompletion,
                                 onDetails = ::openDetails,
                                 onAdd = { openAdd() },
                                 onCycleTheme = {
@@ -233,13 +261,18 @@ fun HomeCrewMainScreens(
                                 },
                                 householdName = householdSetup?.homeName ?: "우리 집",
                                 members = memberNames,
-                                onOpenSettings = { page = ChorePage.SETTINGS }
+                                onOpenSettings = { page = ChorePage.SETTINGS },
+                                hasRegisteredChores = definitions.isNotEmpty(),
+                                onOpenOverdue = {
+                                    openOverdueRequest++
+                                    tab = HomeTab.CHORES
+                                }
                             )
                             HomeTab.SCHEDULE -> HomeCrewScheduleScreen(
                                 today = currentDate,
                                 chores = chores,
                                 members = memberNames,
-                                onToggle = { id -> viewModel.toggleCompleted(id, currentMember) },
+                                onToggle = ::quickToggleCompletion,
                                 onDetails = ::openDetails,
                                 onAddForDate = { date, member -> openAdd(date, member) }
                             )
@@ -254,7 +287,8 @@ fun HomeCrewMainScreens(
                                 onAdd = { openAdd() },
                                 definitions = definitions,
                                 members = memberNames,
-                                onDataManagement = { dataFromSettings = false; page = ChorePage.DATA }
+                                onDataManagement = { dataFromSettings = false; page = ChorePage.DATA },
+                                openOverdueRequest = openOverdueRequest
                             )
                             HomeTab.STATS -> HomeCrewStatsScreen(
                                 today = currentDate, chores = chores, members = memberNames
