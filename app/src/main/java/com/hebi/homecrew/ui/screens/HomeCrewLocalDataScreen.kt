@@ -105,7 +105,7 @@ fun HomeCrewLocalDataScreen(
     ) {
         item {
             ScreenHeader("로컬 데이터 관리", "집안일 기록 백업·복원") {
-                TextButton(onClick = onBack) { Text("이전") }
+                TextButton(onClick = onBack) { Text("뒤로") }
             }
         }
         item {
@@ -171,6 +171,7 @@ fun HomeCrewLocalDataScreen(
             title = { Text("기존 집안일을 교체할까요?") },
             text = {
                 Text("현재 모든 집안일·완료·건너뛰기 기록을 백업 데이터로 교체합니다. " +
+                    "집안일별 알림은 꺼집니다. 복원 후 상세 화면에서 다시 켤 수 있습니다. " +
                     "필요한 경우 먼저 현재 기록을 백업해 주세요.")
             },
             confirmButton = {

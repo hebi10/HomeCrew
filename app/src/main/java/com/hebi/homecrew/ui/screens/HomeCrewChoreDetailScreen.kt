@@ -122,7 +122,7 @@ fun HomeCrewChoreDetailScreen(
                 ScreenHeader(
                     title = definition.name,
                     subtitle = "${definition.category} · 업무량 ${definition.points}점"
-                ) { TextButton(onClick = onBack) { Text("이전") } }
+                ) { TextButton(onClick = onBack) { Text("뒤로") } }
             }
             item {
                 BorderedSection {

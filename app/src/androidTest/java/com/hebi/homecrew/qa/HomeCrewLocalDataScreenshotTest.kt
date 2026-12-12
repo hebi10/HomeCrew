@@ -86,7 +86,7 @@ class HomeCrewLocalDataScreenshotTest {
         requireNotNull(button) { "데이터 관리 진입 버튼이 없습니다." }.click()
         requireNotNull(device.wait(Until.findObject(By.desc("화면 제목: 로컬 데이터 관리")), 12_000))
         assertTrue(device.takeScreenshot(File(output, "13-local-backup-restore.png")))
-        requireNotNull(device.wait(Until.findObject(By.text("이전")), 4_000)).click()
+        requireNotNull(device.wait(Until.findObject(By.text("뒤로")), 4_000)).click()
         requireNotNull(device.wait(Until.findObject(By.desc("집안일 탭")), 12_000)) {
             "데이터 관리에서 목록으로 복귀하지 못했습니다."
         }

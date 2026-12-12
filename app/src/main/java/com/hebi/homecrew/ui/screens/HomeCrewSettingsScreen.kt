@@ -42,7 +42,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -246,7 +245,8 @@ fun HomeCrewSettingsScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("homecrew-home-name")
             )
-            Button(
+            HomeCrewPrimaryButton(
+                text = "집 이름 저장",
                 onClick = {
                     val validation = houseNameError(homeName)
                     if (validation != null) error = validation
@@ -254,7 +254,7 @@ fun HomeCrewSettingsScreen(
                 },
                 enabled = !memberBusy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("homecrew-save-home")
-            ) { Text("집 이름 저장") }
+            )
         }
         if (section == SettingsSection.MEMBERS) item {
             SectionHeading("등록된 구성원", "${household.members.size}명")
@@ -298,7 +298,8 @@ fun HomeCrewSettingsScreen(
                     .testTag("homecrew-member-input")
                     .semantics { contentDescription = "새 구성원 이름 입력" }
             )
-            Button(
+            HomeCrewPrimaryButton(
+                text = "구성원 추가",
                 onClick = {
                     val validation = memberNameError(newMember, household.members)
                     if (validation != null) error = validation
@@ -310,7 +311,7 @@ fun HomeCrewSettingsScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .testTag("homecrew-member-add")
                     .semantics { contentDescription = "구성원 추가 버튼" }
-            ) { Text("구성원 추가") }
+            )
             Text(
                 "이름 수정은 배정·완료 기록에도 적용됩니다. 기록이 연결된 구성원의 삭제는 원본 보호를 위해 제한합니다.",
                 style = MaterialTheme.typography.bodySmall,
@@ -391,7 +392,8 @@ fun HomeCrewSettingsScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Button(
+            HomeCrewPrimaryButton(
+                text = "알림 시간 저장",
                 onClick = {
                     val valid = HomeCrewReminderTime.parse(reminderTimeText)
                     if (valid == null) {
@@ -404,7 +406,7 @@ fun HomeCrewSettingsScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("알림 시간 저장") }
+            )
             if (reminderNotice != null) {
                 Text(reminderNotice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = palette.muted)
             }

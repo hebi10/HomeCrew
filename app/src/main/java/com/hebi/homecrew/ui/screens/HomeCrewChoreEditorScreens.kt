@@ -90,7 +90,7 @@ internal fun ChoreSubpageLayout(
             verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space16)
         ) {
             ScreenHeader(title = title, subtitle = subtitle) {
-                TextButton(onClick = onBack) { Text("이전") }
+                TextButton(onClick = onBack) { Text("뒤로") }
             }
             content()
         }

@@ -230,7 +230,7 @@ class ChoreEditorScreenshotTest {
         press("담당 방식 적용")
         awaitScreen("집안일 추가")
 
-        press("이전")
+        press("뒤로")
         val discard = device.wait(Until.findObject(By.text("변경사항 버리기")), 2_000)
         if (discard != null) {
             discard.click()
