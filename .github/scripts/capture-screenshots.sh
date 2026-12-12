@@ -57,3 +57,7 @@ if missing:
     raise SystemExit("Missing verified dark screen captures: " + ", ".join(missing))
 print("Verified six dark main/state screenshot PNGs in the current run.")
 PY
+
+# This file contains only timings of generated test data, never a household database.
+find app/build/outputs/connected_android_test_additional_output -type f -name history-timings.csv \
+  -exec cp '{}' qa-screenshots/history-timings.csv \;
