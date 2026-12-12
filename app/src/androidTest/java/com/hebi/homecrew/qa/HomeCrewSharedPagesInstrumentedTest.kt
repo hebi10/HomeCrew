@@ -34,6 +34,8 @@ import com.hebi.homecrew.ui.screens.homeCrewAccountUiState
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import com.hebi.homecrew.data.cloud.friendInviteCode
+import com.hebi.homecrew.data.cloud.friendInviteText
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -144,7 +146,7 @@ class HomeCrewSharedPagesInstrumentedTest {
             }
         }
 
-        val familyEntry = compose.onNodeWithText("가족 연결 및 공동 집안일")
+        val familyEntry = compose.onNodeWithText("친구·가족과 함께하기")
         familyEntry.assertDoesNotExist()
         compose.runOnIdle { sharedAccess = true }
         familyEntry.performClick()
@@ -171,17 +173,17 @@ class HomeCrewSharedPagesInstrumentedTest {
         tap("공동 공간: QA 참여 공간")
         find("공동 공간 설정")
         find("구성원 관리", scroll = true)
-        compose.onNodeWithText("가족 초대").assertDoesNotExist()
+        compose.onNodeWithText("친구·가족 초대").assertDoesNotExist()
         compose.onNodeWithText("대용량 이전 관리").assertDoesNotExist()
         tap("뒤로")
         tap("공동 공간: QA 소유 공간")
-        find("가족 초대", scroll = true)
+        find("친구·가족 초대", scroll = true)
         find("대용량 이전 관리", scroll = true)
         capture("P20-owner-settings-fake")
-        tap("가족 초대", scroll = true)
+        tap("친구·가족 초대", scroll = true)
         find("공동 공간 초대·참여")
         compose.onNodeWithText("초대 코드 공유").assertDoesNotExist()
-        tap("가족 초대 코드 발급")
+        tap("초대 코드 발급")
         find("0123456789ABCDEF", scroll = true)
         capture("P18-invite-fake")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -202,7 +204,9 @@ class HomeCrewSharedPagesInstrumentedTest {
             assertNotNull(shareIntent)
             assertEquals(Intent.ACTION_SEND, shareIntent?.action)
             assertEquals("text/plain", shareIntent?.type)
-            assertEquals("0123456789ABCDEF", shareIntent?.getStringExtra(Intent.EXTRA_TEXT))
+            val message = requireNotNull(shareIntent?.getStringExtra(Intent.EXTRA_TEXT))
+            assertEquals(friendInviteText("0123456789ABCDEF"), message)
+            assertEquals("0123456789ABCDEF", friendInviteCode(message))
         } finally {
             instrumentation.removeMonitor(shareMonitor)
         }
@@ -218,12 +222,16 @@ class HomeCrewSharedPagesInstrumentedTest {
         input("QA 생성 공간")
         tap("공동 공간 만들기", scroll = true)
         find("QA 생성 공간", scroll = true)
+        find("친구·가족 초대", scroll = true)
+        tap("뒤로")
         tap("초대 코드로 참여하기", scroll = true)
         find("공동 공간 초대·참여")
-        compose.onNodeWithText("가족 초대 코드 발급").assertDoesNotExist()
-        input("FEDCBA9876543210")
+        compose.onNodeWithText("초대 코드 발급").assertDoesNotExist()
+        input(friendInviteText("FEDCBA9876543210"))
         tap("초대 수락", scroll = true)
         find("QA 새 참여 공간", scroll = true)
+        find("공동 집안일 보기", scroll = true)
+        compose.onNodeWithText("친구·가족 초대").assertDoesNotExist()
         assertEquals(listOf("invite:house-owner", "create:QA 생성 공간", "join"), gateway.calls.toList())
     }
 }

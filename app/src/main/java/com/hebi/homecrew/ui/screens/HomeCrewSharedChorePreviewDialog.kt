@@ -202,12 +202,12 @@ internal fun HomeCrewSharedChorePreviewDialog(
                         verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
                     ) {
                         Text(
-                            "공동 집안일 미리보기 · 온라인 완료 관리",
+                            "공동 집안일 · 친구와 함께 관리",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.muted
                         )
                         Text(
-                            "서버에서 확인된 상태만 표시합니다. 전송 전 요청을 기기에 보존하며, 연결 복구 후 직접 재시도할 수 있습니다. 기존 로컬 집안일은 변경하지 않습니다.",
+                            "완료하면 이 공간의 구성원에게 표시됩니다. 휴대폰의 개인 집안일은 그대로 유지됩니다.",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.muted
                         )
@@ -308,6 +308,13 @@ internal fun HomeCrewSharedChorePreviewDialog(
                                 }
                                 Text(date.toString() + " (한국 시간)", style = MaterialTheme.typography.titleMedium)
                                 val daily = sharedChoreDay(current.snapshot, date, accountUid)
+                                val active = daily.rows.filterNot { it.status == SharedChoreStatus.SCHEDULE_CANCELLED }
+                                val done = active.filter { it.status == SharedChoreStatus.COMPLETED }
+                                Text("서버 확인 · ${current.snapshot.members.size}명 · ${done.size}/${active.size}건 완료",
+                                    color = palette.success, style = MaterialTheme.typography.labelLarge)
+                                Text("내 배정 ${active.filter { it.assignedToMe }.sumOf { it.points }}점 · " +
+                                    "직접 완료 ${done.filter { it.completedByMe }.sumOf { it.points }}점",
+                                    style = MaterialTheme.typography.bodySmall)
                                 if (daily.rows.isEmpty() && daily.missingDefinitionCount == 0) {
                                     Text("이날 예정된 공동 집안일이 없습니다.")
                                 }
@@ -327,6 +334,10 @@ internal fun HomeCrewSharedChorePreviewDialog(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = palette.muted
                                         )
+                                        if (row.status == SharedChoreStatus.COMPLETED) {
+                                            Text("실제 완료자: ${row.performerLabel}",
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
                                         if (row.status == SharedChoreStatus.PENDING ||
                                             row.status == SharedChoreStatus.COMPLETED) {
                                             TextButton(

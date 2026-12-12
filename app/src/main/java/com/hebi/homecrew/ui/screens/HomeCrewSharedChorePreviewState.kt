@@ -27,7 +27,9 @@ internal data class SharedChoreRow(
     val points: Int,
     val assignedToMe: Boolean,
     val status: SharedChoreStatus,
-    val assigneeLabel: String? = null
+    val assigneeLabel: String? = null,
+    val performerLabel: String? = null,
+    val completedByMe: Boolean = false
 )
 
 internal data class SharedChoreDay(
@@ -63,6 +65,7 @@ internal fun sharedChoreDay(
     require(!snapshot.mayBeStale)
     require(currentUid.isNotBlank())
     val definitions = snapshot.chores.associateBy { it.id }
+    val roster = snapshot.members.associateBy { it.uid }
     val occurrences = snapshot.occurrences.filter { it.scheduledEpochDay == date.toEpochDay() }
     val rows = occurrences.mapNotNull { occurrence ->
         val definition = definitions[occurrence.definitionId] ?: return@mapNotNull null
@@ -72,8 +75,15 @@ internal fun sharedChoreDay(
             category = definition.category,
             points = occurrence.workloadPoints ?: definition.points,
             assignedToMe = occurrence.assignedUid == currentUid,
-            assigneeLabel = snapshot.members.firstOrNull { it.uid == occurrence.assignedUid }?.displayName
-                ?: if (snapshot.members.isNotEmpty() && snapshot.members.none { it.uid == occurrence.assignedUid })
+            completedByMe = occurrence.completed && occurrence.completedByUid == currentUid,
+            performerLabel = if (!occurrence.completed) null else when (val uid = occurrence.completedByUid) {
+                null -> "기록 없음"
+                currentUid -> "나"
+                else -> roster[uid]?.displayName?.takeIf { it.isNotBlank() }
+                    ?: if (roster.isNotEmpty() && uid !in roster) "탈퇴한 구성원" else "다른 구성원"
+            },
+            assigneeLabel = roster[occurrence.assignedUid]?.displayName
+                ?: if (roster.isNotEmpty() && occurrence.assignedUid !in roster)
                     "탈퇴한 구성원" else null,
             status = when {
                 occurrence.scheduleCancelled -> SharedChoreStatus.SCHEDULE_CANCELLED

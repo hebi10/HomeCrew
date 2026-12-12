@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import com.hebi.homecrew.data.auth.GoogleSignIn
+import com.hebi.homecrew.data.auth.homeCrewGoogleSignIn
 import com.hebi.homecrew.data.auth.GoogleSignInResult
 import com.hebi.homecrew.data.auth.HomeCrewAccountActionResult
 import com.hebi.homecrew.data.auth.HomeCrewAuthSession
@@ -37,6 +38,20 @@ import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun rememberSharedSpaceAction(): (() -> Unit)? {
+    val context = LocalActivity.current?.applicationContext ?: return null
+    if (!context.resources.getBoolean(R.bool.homecrew_shared_households_preview)) return null
+    val provider = homeCrewGoogleSignIn ?: return null
+    val session by remember(context, provider) { provider.observeSession(context) }
+        .collectAsState(initial = HomeCrewAuthSession.Restoring)
+    val uid = (session as? HomeCrewAuthSession.SignedIn)?.user?.uid ?: return null
+    val gateway = remember(context, uid) { homeCrewSharedHouseholdGateway(context, uid) } ?: return null
+    var opened by remember(uid) { mutableStateOf(false) }
+    if (opened) key(uid) { HomeCrewSharedHouseholdsDialog(gateway, uid) { opened = false } }
+    return { opened = true }
+}
 
 @Composable
 internal fun HomeCrewGoogleAccountSetting(signIn: GoogleSignIn, onBusyChanged: (Boolean) -> Unit = {}) {
@@ -204,9 +219,9 @@ internal fun HomeCrewAccountContent(
             Button(
                 onClick = onOpenSharedHouseholds,
                 modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)
-            ) { Text("가족 연결 및 공동 집안일") }
+            ) { Text("친구·가족과 함께하기") }
             Text(
-                "개발 미리보기에서 가족을 초대하고 공동 집안일을 기록할 수 있습니다.",
+                "테스트 중인 기능입니다. 친구를 초대하거나 초대 코드로 참여하세요.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.muted
             )
