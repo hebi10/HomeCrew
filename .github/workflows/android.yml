@@ -82,3 +82,6 @@ jobs:
           test ! -f google-services.json
       - name: Verify local-only Kotlin tests lint and debug APK
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Check isolated friends APK against a synthetic Firebase configuration
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/ui_qa/friends_apk.py --ci-fixture
