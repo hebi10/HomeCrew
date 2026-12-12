@@ -28,10 +28,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hebi.homecrew.ui.components.HomeCrewFilterChip
+import com.hebi.homecrew.ui.model.ChoreStatus
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import java.time.LocalDate
+
+internal data class MemberWorkload(val assigned: Int, val doneAssigned: Int, val actual: Int)
+
+internal fun memberWorkload(chores: List<DemoChore>, name: String): MemberWorkload {
+    val assigned = chores.filter { it.definition.owner == name }
+    val summary = summaryFor(assigned)
+    val actual = chores.filter { it.completed && it.completedBy == name }.sumOf { it.definition.points }
+    return MemberWorkload(summary.assignedPoints, summary.completedPoints, actual)
+}
+
+internal fun overdueCount(chores: List<DemoChore>, today: LocalDate) =
+    chores.count { demoChoreStatus(it, today) == ChoreStatus.OVERDUE }
+
+internal fun statsMember(selected: String?, members: List<String>) = selected?.takeIf { it in members }
 
 enum class StatisticsPeriod(val label: String) {
     WEEK("이번 주"),
@@ -50,18 +65,18 @@ fun HomeCrewStatsScreen(
         StatisticsPeriod.WEEK -> tasksForWeek(chores, today)
         StatisticsPeriod.MONTH -> tasksForMonth(chores, today)
     }
-    var selectedMember by rememberSaveable { mutableStateOf("전체") }
-    val activeMember = selectedMember.takeIf { it in members } ?: "전체"
-    val visibleChores = if (activeMember == "전체") periodChores else {
+    var selectedMember by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeMember = statsMember(selectedMember, members)
+    val visibleChores = if (activeMember == null) periodChores else {
         periodChores.filter { it.definition.owner == activeMember }
     }
     val summary = summaryFor(visibleChores)
-    val memberPoints = members.map { member ->
-        member to periodChores.filter { it.definition.owner == member }
-            .sumOf { it.definition.points }
-    }
-    val maxPoints = memberPoints.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
-    val overdue = visibleChores.count { !it.completed && it.date.isBefore(today) }
+    val toDate = summaryFor(visibleChores.filterNot { it.date.isAfter(today) })
+    val memberPoints = members.associateWith { memberWorkload(periodChores, it) }
+    val maxPoints = memberPoints.values.maxOfOrNull { maxOf(it.assigned, it.actual) }?.coerceAtLeast(1) ?: 1
+    val overdue = overdueCount(visibleChores, today)
+    val periodLabel = if (period == StatisticsPeriod.WEEK) "이번 주" else "이번 달"
+    val unattributed = periodChores.count { it.completed && (it.completedBy == null || it.completedBy !in members) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -88,9 +103,9 @@ fun HomeCrewStatsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(members.size + 1) { index ->
-                    val name = if (index == 0) "전체" else members[index - 1]
+                    val name = members.getOrNull(index - 1)
                     HomeCrewFilterChip(
-                        label = name,
+                        label = name ?: "전체 구성원",
                         selected = activeMember == name,
                         onClick = { selectedMember = name }
                     )
@@ -99,8 +114,8 @@ fun HomeCrewStatsScreen(
         }
         item {
             Text(
-                if (period == StatisticsPeriod.WEEK) "이번 주 월요일~일요일 · ${if (activeMember == "전체") "전체 구성원" else activeMember}" else
-                    "이번 달 1일~말일 · ${if (activeMember == "전체") "전체 구성원" else activeMember}",
+                if (period == StatisticsPeriod.WEEK) "이번 주 월요일~일요일 · ${activeMember ?: "전체 구성원"}" else
+                    "이번 달 1일~말일 · ${activeMember ?: "전체 구성원"}",
                 color = palette.muted,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -116,10 +131,16 @@ fun HomeCrewStatsScreen(
                     }
                     LinearProgressIndicator(progress = { summary.percent.coerceIn(0, 100) / 100f },
                         modifier = Modifier.fillMaxWidth().height(7.dp), color = palette.success, trackColor = palette.border)
-                    Text("완료한 집안일 ${summary.completed}개", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "$periodLabel 전체 ${summary.completed}/${summary.total}건 · 오늘까지 ${toDate.completed}/${toDate.total}건",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text("지난 미완료 ${overdue}건 · 건너뜀 ${summary.skipped}건",
+                        style = MaterialTheme.typography.bodySmall, color = palette.muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
                         SummaryStatCard("배정 업무량", "${summary.assignedPoints}점", Modifier.weight(1f))
-                        SummaryStatCard("완료 업무량", "${summary.completedPoints}점", Modifier.weight(1f))
+                        val actual = activeMember?.let { memberPoints[it]?.actual } ?: summary.completedPoints
+                        SummaryStatCard(if (activeMember == null) "완료 업무량" else "직접 완료", "${actual}점", Modifier.weight(1f))
                     }
                 }
             }
@@ -146,7 +167,13 @@ fun HomeCrewStatsScreen(
         item {
             BorderedSection {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SectionHeading("구성원별 배정 업무량")
+                    SectionHeading("구성원별 분담")
+                    Text("배정은 맡은 일, 직접 완료는 다른 사람을 도와준 일까지 합한 점수입니다.",
+                        style = MaterialTheme.typography.bodySmall, color = palette.muted)
+                    if (unattributed > 0) {
+                        Text("완료자가 기록되지 않은 ${unattributed}건은 개인 점수에서 제외했습니다.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     memberPoints.forEach { (name, points) ->
                         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Row(
@@ -155,20 +182,19 @@ fun HomeCrewStatsScreen(
                             ) {
                                 Text(name, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    "${points}점",
+                                    "배정 ${points.assigned}점",
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
                             LinearProgressIndicator(
-                                progress = { points.toFloat() / maxPoints },
+                                progress = { points.assigned.toFloat() / maxPoints },
                                 modifier = Modifier.fillMaxWidth().height(7.dp),
                                 color = palette.ink,
                                 trackColor = palette.border
                             )
-                            val donePoints = periodChores.filter { it.definition.owner == name && it.completed }
-                                .sumOf { it.definition.points }
-                            Text("배정 기준 완료 ${donePoints}점", style = MaterialTheme.typography.bodySmall, color = palette.muted)
-                            LinearProgressIndicator(progress = { (donePoints.toFloat() / maxPoints).coerceIn(0f, 1f) },
+                            Text("맡은 일 중 완료 ${points.doneAssigned}점 · 직접 완료 ${points.actual}점",
+                                style = MaterialTheme.typography.bodySmall, color = palette.muted)
+                            LinearProgressIndicator(progress = { points.actual.toFloat() / maxPoints },
                                 modifier = Modifier.fillMaxWidth().height(5.dp), color = palette.success, trackColor = palette.border)
                         }
                     }
@@ -184,7 +210,7 @@ fun HomeCrewStatsScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        "완료율 = 선택 기간의 완료 회차 ÷ 전체 예정 회차. 기한 초과는 오늘 이전의 미완료 회차이며, 미래 예정 회차도 기간 내 분모에 포함됩니다.",
+                        "완료율은 담당자 기준입니다. 미래 일정과 건너뛴 일도 전체 건수에 포함합니다. 건너뛴 일은 지난 미완료에서 제외합니다.",
                         color = palette.muted,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -200,7 +226,7 @@ fun HomeCrewStatsScreen(
         }
         if (visibleChores.isEmpty()) {
             item {
-                EmptyResult("통계 데이터가 없습니다", "집안일 기록이 있는 기간을 선택해보세요.")
+                EmptyResult("배정된 집안일이 없습니다", "다른 구성원이나 기간을 선택해 보세요.")
             }
         }
     }

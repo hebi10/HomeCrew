@@ -278,6 +278,24 @@ class DemoChoreViewModel(
         _chores.update { current -> current.filterNot { it.definition.id == id } }
     }
 
+    fun correctPerformer(expected: DemoChore, replacement: String) {
+        val members = _configuredHousehold.value?.members ?: return
+        val repository = roomRepository ?: return
+        if (!expected.completed || replacement !in members || !pendingToggles.add(expected.id)) return
+        viewModelScope.launch {
+            try {
+                repository.correctPerformer(expected, replacement, members)
+                applySnapshot(repository.snapshot())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _operationError.value = "완료자를 변경할 수 없습니다. 최신 기록을 확인해 주세요."
+            } finally {
+                pendingToggles.remove(expected.id)
+            }
+        }
+    }
+
     fun toggleSkipped(id: String, reason: String? = null) {
         val repository = roomRepository ?: return
         if (!pendingToggles.add(id)) return
