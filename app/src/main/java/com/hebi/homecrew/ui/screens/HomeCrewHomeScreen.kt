@@ -1,5 +1,7 @@
 package com.hebi.homecrew.ui.screens
 
+import com.hebi.homecrew.update.PlayUpdateDialog
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,7 +64,8 @@ fun HomeCrewHomeScreen(
     householdName: String = "우리 집",
     members: List<String> = listOf("나", "지민"),
     hasRegisteredChores: Boolean = chores.isNotEmpty(),
-    onOpenOverdue: () -> Unit = {}
+    onOpenOverdue: () -> Unit = {},
+    canShowPlayUpdate: () -> Boolean = { false },
 ) {
     val palette = LocalHomeCrewColors.current
     val todayChores = tasksForDay(chores, today)
@@ -86,6 +89,7 @@ fun HomeCrewHomeScreen(
     val overdueCount = chores.count { demoChoreStatus(it, today) == ChoreStatus.OVERDUE }
     val openSharedSpace = rememberSharedSpaceAction()
     var memberMenuOpen by remember { mutableStateOf(false) }
+    PlayUpdateDialog { !memberMenuOpen && canShowPlayUpdate() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

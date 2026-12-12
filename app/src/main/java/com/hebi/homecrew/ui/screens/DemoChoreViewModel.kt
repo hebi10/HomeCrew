@@ -1,6 +1,7 @@
 package com.hebi.homecrew.ui.screens
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -64,7 +65,7 @@ class DemoChoreViewModel(
 
     private var loadingHousehold: HouseholdSetup? = null
     private var observeJob: Job? = null
-    private val pendingToggles = mutableSetOf<String>()
+    private val pendingToggles = mutableStateMapOf<String, Unit>()
     private var committedSaveId: String? = null
 
     fun configureHousehold(setup: HouseholdSetup) {
@@ -287,7 +288,7 @@ class DemoChoreViewModel(
     fun correctPerformer(expected: DemoChore, replacement: String) {
         val members = _configuredHousehold.value?.members ?: return
         val repository = roomRepository ?: return
-        if (!expected.completed || replacement !in members || !pendingToggles.add(expected.id)) return
+        if (!expected.completed || replacement !in members || pendingToggles.put(expected.id, Unit) != null) return
         viewModelScope.launch {
             try {
                 repository.correctPerformer(expected, replacement, members)
@@ -304,7 +305,7 @@ class DemoChoreViewModel(
 
     fun toggleSkipped(id: String, reason: String? = null) {
         val repository = roomRepository ?: return
-        if (!pendingToggles.add(id)) return
+        if (pendingToggles.put(id, Unit) != null) return
         viewModelScope.launch {
             try {
                 repository.toggleSkipped(id, reason)
@@ -341,7 +342,7 @@ class DemoChoreViewModel(
             }
             return
         }
-        if (!pendingToggles.add(id)) return
+        if (pendingToggles.put(id, Unit) != null) return
         viewModelScope.launch {
             val change = try {
                 val saved = repository.toggleCompletedWithUndo(id, actingMember)
@@ -366,7 +367,7 @@ class DemoChoreViewModel(
         change: HomeCrewRoomRepository.CompletionChange
     ) {
         val id = change.saved.id
-        if (!pendingToggles.add(id)) return
+        if (pendingToggles.put(id, Unit) != null) return
         viewModelScope.launch {
             try {
                 if (!repository.undoCompletion(change)) {

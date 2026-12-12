@@ -1,5 +1,6 @@
 package com.hebi.homecrew.ui.screens
 
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -264,6 +265,12 @@ fun HomeCrewMainScreens(
                                 members = memberNames,
                                 onOpenSettings = { page = ChorePage.SETTINGS },
                                 hasRegisteredChores = definitions.isNotEmpty(),
+                                canShowPlayUpdate = {
+                                    page == ChorePage.MAIN && tab == HomeTab.HOME && !confirmDiscard &&
+                                        pageError == null && operationError == null && loadError == null &&
+                                        editor == null && saveState !is EditorSaveState.Saving &&
+                                        viewModel.canChangeLocalMembers() && snackbar.currentSnackbarData == null
+                                },
                                 onOpenOverdue = {
                                     openOverdueRequest++
                                     tab = HomeTab.CHORES
