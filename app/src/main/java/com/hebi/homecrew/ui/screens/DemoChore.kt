@@ -17,7 +17,8 @@ data class ChoreDefinition(
     val description: String = "",
     val recurrence: ChoreRepeat? = null,
     val assignment: ChoreAssignment? = null,
-    val startDate: LocalDate? = null
+    val startDate: LocalDate? = null,
+    val repeatEnded: Boolean = false
 )
 
 data class DemoChore(

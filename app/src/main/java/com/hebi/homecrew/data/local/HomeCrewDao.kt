@@ -79,6 +79,27 @@ abstract class HomeCrewDao {
     )
     abstract suspend fun preservedDays(id: String, todayEpochDay: Long): List<Long>
 
+    @Query(
+        "UPDATE chore_definitions SET name = :name, category = :category, description = :description, " +
+            "updatedAtEpochMillis = MAX(updatedAtEpochMillis, :updatedAt) " +
+            "WHERE id = :id AND repeatMode = 'ENDED'"
+    )
+    abstract suspend fun updateEndedDetails(
+        id: String, name: String, category: String, description: String, updatedAt: Long
+    ): Int
+
+    @Transaction
+    open suspend fun endRepeatAfterToday(id: String, today: Long, updatedAt: Long) {
+        val current = checkNotNull(findDefinition(id))
+        check(current.repeatMode !in setOf("NONE", ENDED_REPEAT_MODE))
+        check(preservedDays(id, today + 1).isNotEmpty())
+        upsertDefinition(current.copy(
+            repeatMode = ENDED_REPEAT_MODE, repeatLabel = "반복 종료",
+            updatedAtEpochMillis = maxOf(updatedAt, current.updatedAtEpochMillis)
+        ))
+        deleteFutureIncompleteOccurrences(id, today + 1)
+    }
+
     @Query("DELETE FROM chore_definitions WHERE id = :id")
     abstract suspend fun deleteDefinition(id: String): Int
 
@@ -199,6 +220,9 @@ abstract class HomeCrewDao {
         require(members.all { it.definitionId == definition.id })
         require(occurrences.all { it.definitionId == definition.id })
 
+        check(findDefinition(definition.id)?.repeatMode != ENDED_REPEAT_MODE) {
+            "반복 종료 전의 수정 화면입니다. 다시 열어 주세요."
+        }
         upsertDefinition(definition)
         deleteAssignmentMembers(definition.id)
         upsertAssignmentMembers(members)

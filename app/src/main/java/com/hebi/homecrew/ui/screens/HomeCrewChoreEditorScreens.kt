@@ -115,7 +115,8 @@ fun HomeCrewChoreFormScreen(
     val preview = upcomingEditorOccurrences(draft, today, baseline)
     ChoreSubpageLayout(
         title = if (draft.editingId == null) "집안일 추가" else "집안일 수정",
-        subtitle = "내용을 입력하고 반복·담당 방식을 설정하세요.",
+        subtitle = if (draft.repeatEnded) "반복 종료 · 기존 일정과 기록은 유지됩니다."
+        else "내용을 입력하고 반복·담당 방식을 설정하세요.",
         primaryLabel = "집안일 저장",
         onBack = onBack,
         onPrimary = onSave,
@@ -153,6 +154,13 @@ fun HomeCrewChoreFormScreen(
             supportingText = { Text("${draft.description.length}/300자") },
             isError = draft.description.length > 300
         )
+        if (draft.repeatEnded) {
+            Text(
+                "이름, 카테고리, 설명만 바꿀 수 있습니다. 다시 반복하려면 새 집안일을 추가하세요.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            return@ChoreSubpageLayout
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("예상 업무량", style = MaterialTheme.typography.labelLarge)
             Row(

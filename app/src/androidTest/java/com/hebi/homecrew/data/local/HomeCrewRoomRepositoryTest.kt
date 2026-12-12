@@ -10,6 +10,7 @@ import com.hebi.homecrew.ui.screens.ChoreRepeat
 import com.hebi.homecrew.ui.screens.ChoreRepeatMode
 import com.hebi.homecrew.ui.screens.DemoChoreViewModel
 import com.hebi.homecrew.ui.screens.EditorSaveState
+import com.hebi.homecrew.ui.screens.draftFromDefinition
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -84,6 +85,50 @@ class HomeCrewRoomRepositoryTest {
         assertEquals("민수", after.single { it.id == recycling.first().id }.completedBy)
         assertTrue(after.single { it.id == recycling[1].id }.skipped)
         assertFalse(after.any { it.definition.id == "recycle" && it.date == start })
+    }
+
+    @Test
+    fun endedRuleSurvivesRestoreWithoutRemovingSkippedOrCompletedDays() = runBlocking {
+        val setup = setup(listOf("dishes"))
+        repository.initializeIfNeeded(setup, today)
+        val before = repository.snapshot().chores.sortedBy { it.date }
+        repository.toggleCompleted(before[1].id, "지민")
+        repository.toggleSkipped(before[2].id, "외출")
+        repository.endRepeat("dishes", today)
+        val backup = repository.exportBackup(setup)
+        reopenDatabase()
+        repository.restoreBackup(backup, setup, today)
+        repository.initializeIfNeeded(setup, today.plusDays(90))
+        val saved = repository.snapshot()
+        assertEquals("반복 종료", saved.definitions.single().repeat)
+        assertEquals(before.take(3).map { it.id }, saved.chores.sortedBy { it.date }.map { it.id })
+        assertEquals("지민", saved.chores.single { it.completed }.completedBy)
+        assertEquals("외출", saved.chores.single { it.skipped }.skipReason)
+        assertTrue(runCatching { repository.endRepeat("dishes", today) }.isFailure)
+
+        val earlier = today.minusDays(3)
+        val id = repository.save(
+            ChoreEditorDraft(
+                name = "이전 일정", startDate = earlier,
+                repeat = ChoreRepeat(ChoreRepeatMode.DAILY),
+                assignment = ChoreAssignment(members = listOf("나"))
+            ), members, saved.chores, earlier
+        )
+        val stale = draftFromDefinition(repository.snapshot().definitions.single { it.id == id }, today, members)
+        repository.endRepeat(id, today)
+        val stopped = repository.snapshot()
+        val edit = draftFromDefinition(stopped.definitions.single { it.id == id }, today, members)
+        assertTrue(edit.repeatEnded)
+        val retained = stopped.chores.filter { it.definition.id == id }.map { it.id }.sorted()
+        assertTrue(stopped.chores.any { it.definition.id == id && it.date == today && !it.completed })
+        assertTrue(runCatching { repository.save(stale, members, stopped.chores, today) }.isFailure)
+        repository.save(edit.copy(name = "이름 변경"), members, stopped.chores, today)
+        reopenDatabase()
+        repository.initializeIfNeeded(setup, today.plusDays(1))
+        val edited = repository.snapshot()
+        assertTrue(edited.definitions.single { it.id == id }.repeatEnded)
+        assertEquals("이름 변경", edited.definitions.single { it.id == id }.name)
+        assertEquals(retained, edited.chores.filter { it.definition.id == id }.map { it.id }.sorted())
     }
 
     @Test

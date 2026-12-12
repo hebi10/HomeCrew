@@ -41,7 +41,8 @@ data class ChoreEditorDraft(
     val time: String = "20:00",
     val startDate: LocalDate,
     val repeat: ChoreRepeat = ChoreRepeat(),
-    val assignment: ChoreAssignment
+    val assignment: ChoreAssignment,
+    val repeatEnded: Boolean = false
 )
 
 val choreCategories = listOf("주방", "청소", "세탁", "쓰레기", "생활", "반려동물")
@@ -192,6 +193,7 @@ fun previewDraftInstances(
     baseline: Map<String, Int> = emptyMap(),
     daysAhead: Long = 62
 ): List<DemoChore> {
+    if (draft.repeatEnded) return emptyList()
     val dates = nextChoreDates(draft.startDate, draft.repeat, today, today.plusDays(daysAhead))
     val people = assignedOwners(draft.assignment, dates.size, draft.points, baseline)
     val id = draft.editingId ?: "preview"
@@ -241,6 +243,7 @@ fun draftFromDefinition(
         time = definition.time,
         startDate = definition.startDate ?: today,
         repeat = definition.recurrence ?: legacyRepeat(definition.repeat, today),
-        assignment = definition.assignment ?: ChoreAssignment(members = listOf(owner))
+        assignment = definition.assignment ?: ChoreAssignment(members = listOf(owner)),
+        repeatEnded = definition.repeatEnded
     )
 }

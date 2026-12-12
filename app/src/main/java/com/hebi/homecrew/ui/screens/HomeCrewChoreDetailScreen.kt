@@ -58,7 +58,8 @@ fun HomeCrewChoreDetailScreen(
     onDelete: () -> Unit,
     onSkip: (String, String?) -> Unit = { _, _ -> },
     members: List<String> = emptyList(),
-    onCorrectPerformer: (DemoChore, String) -> Unit = { _, _ -> }
+    onCorrectPerformer: (DemoChore, String) -> Unit = { _, _ -> },
+    onEndRepeat: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
     val palette = LocalHomeCrewColors.current
@@ -72,6 +73,7 @@ fun HomeCrewChoreDetailScreen(
     var editingPerformer by rememberSaveable(selected?.id, selected?.completedBy, selected?.completedAtEpochMillis) {
         mutableStateOf(false)
     }
+    var showingEnd by rememberSaveable(definition.id) { mutableStateOf(false) }
     var showingDelete by rememberSaveable { mutableStateOf(false) }
     var showingSkip by rememberSaveable { mutableStateOf(false) }
     var skipReason by rememberSaveable { mutableStateOf("") }
@@ -323,6 +325,14 @@ fun HomeCrewChoreDetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            if (onEndRepeat != null && isRecurringChore(definition, today) &&
+                occurrences.any { !it.date.isAfter(today) || it.completed || it.skipped }
+            ) {
+                item {
+                    HomeCrewSecondaryButton(text = "오늘까지만 반복", onClick = { showingEnd = true },
+                        modifier = Modifier.fillMaxWidth())
+                }
+            }
             item {
                 TextButton(onClick = { showingDelete = true }) {
                     Text("집안일 삭제", color = palette.error)
@@ -362,6 +372,21 @@ fun HomeCrewChoreDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showingSkip = false }) { Text("취소") }
             }
+        )
+    }
+
+    if (showingEnd && onEndRepeat != null) {
+        AlertDialog(
+            onDismissRequest = { showingEnd = false },
+            title = { Text("오늘까지만 반복할까요?") },
+            text = { Text("내일부터 예정된 미완료 일정만 없앱니다. 오늘과 지난 일정, 완료·건너뜀 기록은 유지됩니다.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showingEnd = false
+                    onEndRepeat()
+                }) { Text("반복 종료") }
+            },
+            dismissButton = { TextButton(onClick = { showingEnd = false }) { Text("취소") } }
         )
     }
 

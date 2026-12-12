@@ -230,6 +230,12 @@ class DemoChoreViewModel(
         }
     }
 
+    suspend fun endRepeat(id: String) {
+        val repository = checkNotNull(roomRepository)
+        repository.endRepeat(id, today)
+        applySnapshot(repository.snapshot())
+    }
+
     suspend fun deleteDefinitionPersisted(id: String) {
         val repository = roomRepository
         if (repository == null) {

@@ -6,6 +6,8 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+internal const val ENDED_REPEAT_MODE = "ENDED"
+
 @Entity(tableName = "chore_definitions")
 data class ChoreDefinitionEntity(
     @PrimaryKey val id: String,

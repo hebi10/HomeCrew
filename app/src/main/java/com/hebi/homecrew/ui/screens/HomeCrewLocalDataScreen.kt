@@ -121,7 +121,8 @@ fun HomeCrewLocalDataScreen(
                     SectionHeading("백업")
                     Text(
                         "집안일, 반복·담당 설정, 완료·건너뛰기 기록을 JSON 파일로 저장합니다. " +
-                            "저장 위치는 직접 선택하며 자동으로 외부에 전송되지 않습니다.",
+                            "저장 위치는 직접 선택하며 자동으로 외부에 전송되지 않습니다. " +
+                            "반복을 종료한 항목이 있으면 이 기능을 지원하는 버전에서 복원하세요.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     HomeCrewPrimaryButton(

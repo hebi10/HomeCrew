@@ -113,6 +113,7 @@ class HomeCrewRoomRepository(
         today: LocalDate
     ): List<ChoreOccurrenceEntity> {
         val definitions = assembleSnapshot(rows).definitions
+        val ended = rows.definitions.filter { it.repeatMode == ENDED_REPEAT_MODE }.mapTo(hashSetOf()) { it.id }
         val storedByDefinition = rows.occurrences.groupBy { it.definitionId }
         val pointsByDefinition = rows.definitions.associate { it.id to it.points }
         val firstDay = today.toEpochDay()
@@ -128,6 +129,7 @@ class HomeCrewRoomRepository(
         val missing = mutableListOf<ChoreOccurrenceEntity>()
         val lastDay = today.plusDays(62)
         definitions.forEach { definition ->
+            if (definition.id in ended) return@forEach
             val rule = definition.recurrence ?: return@forEach
             val start = definition.startDate ?: today
             val dates = com.hebi.homecrew.ui.screens.nextChoreDates(
@@ -183,6 +185,13 @@ class HomeCrewRoomRepository(
         today: LocalDate
     ): String = guardedLocalWrite(dao) {
         require(validationError(draft, validMembers) == null) { "유효하지 않은 집안일입니다." }
+        if (draft.repeatEnded) {
+            val id = checkNotNull(draft.editingId)
+            check(dao.updateEndedDetails(
+                id, draft.name.trim(), draft.category, draft.description.trim(), clock()
+            ) == 1)
+            return@guardedLocalWrite id
+        }
         val ordered = orderedParticipants(draft.assignment.members, validMembers)
         val normalized = draft.copy(assignment = draft.assignment.copy(members = ordered))
         val id = normalized.editingId ?: "custom-${UUID.randomUUID()}"
@@ -215,6 +224,10 @@ class HomeCrewRoomRepository(
             todayEpochDay = today.toEpochDay()
         )
         id
+    }
+
+    suspend fun endRepeat(id: String, today: LocalDate) = guardedLocalWrite(dao) {
+        dao.endRepeatAfterToday(id, today.toEpochDay(), clock())
     }
 
     suspend fun delete(id: String) = guardedLocalWrite(dao) {
@@ -315,7 +328,8 @@ class HomeCrewRoomRepository(
                     } ?: ChoreAssignmentMode.FIXED,
                     members = members
                 ),
-                startDate = entity.startEpochDay?.let(LocalDate::ofEpochDay)
+                startDate = entity.startEpochDay?.let(LocalDate::ofEpochDay),
+                repeatEnded = entity.repeatMode == ENDED_REPEAT_MODE
             )
         }
         val byId = definitions.associateBy { it.id }
