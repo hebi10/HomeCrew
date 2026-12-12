@@ -6,9 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -60,7 +62,11 @@ enum class CalendarMode(val title: String) {
     DAY("일")
 }
 
-internal const val ALL_SCHEDULE_MEMBERS = "전체"
+// Empty member names are invalid. A real member may be named "전체".
+internal const val ALL_SCHEDULE_MEMBERS = ""
+
+internal fun useSchedulePanes(widthDp: Float, fontScale: Float, mode: CalendarMode): Boolean =
+    mode != CalendarMode.DAY && widthDp >= 720f * fontScale.coerceIn(1f, 1.35f)
 private const val SCHEDULE_DAYS_AHEAD = 62L
 
 internal data class ScheduleDaySummary(val total: Int, val completed: Int) {
@@ -128,14 +134,7 @@ fun HomeCrewScheduleScreen(
         CalendarMode.DAY -> koreanDateLabel(selected)
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
-        contentPadding = PaddingValues(
-            horizontal = HomeCrewDimensions.screenPadding,
-            vertical = HomeCrewDimensions.space16
-        ),
-        verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
-    ) {
+    val calendar: LazyListScope.() -> Unit = {
         item {
             ScreenHeader(title = "일정") {
                 TextButton(onClick = { selectedEpoch = today.toEpochDay() },
@@ -208,13 +207,14 @@ fun HomeCrewScheduleScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = palette.muted
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4),
                     horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
                 ) {
                     (listOf(ALL_SCHEDULE_MEMBERS) + members.distinct()).forEach { name ->
                         HomeCrewFilterChip(
-                            label = name,
+                            label = name.ifEmpty { "전체 구성원" },
                             selected = selectedMember == name,
                             onClick = { requestedMember = name }
                         )
@@ -242,13 +242,15 @@ fun HomeCrewScheduleScreen(
             }
             CalendarMode.DAY -> Unit
         }
+    }
+    val details: LazyListScope.() -> Unit = {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(koreanDateLabel(selected), style = MaterialTheme.typography.titleMedium)
+                Text(koreanDateLabel(selected), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(
                     onClick = { onAddForDate(selected, selectedMember.takeUnless { it == ALL_SCHEDULE_MEMBERS }) },
                     enabled = canAdd,
@@ -301,6 +303,32 @@ fun HomeCrewScheduleScreen(
                     onToggle = { onToggle(task.id) },
                     onDetails = { onDetails(task) }
                 )
+            }
+        }
+    }
+    val padding = PaddingValues(
+        horizontal = HomeCrewDimensions.screenPadding,
+        vertical = HomeCrewDimensions.space16
+    )
+    val space = Arrangement.spacedBy(HomeCrewDimensions.space8)
+    BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+        val split = useSchedulePanes(maxWidth.value, androidx.compose.ui.platform.LocalDensity.current.fontScale, mode)
+        Row(Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = padding, verticalArrangement = space
+            ) {
+                calendar()
+                if (!split) details()
+            }
+            if (split) {
+                androidx.compose.runtime.key(selectedEpoch, selectedMember) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentPadding = padding,
+                        verticalArrangement = space,
+                        content = details
+                    )
+                }
             }
         }
     }

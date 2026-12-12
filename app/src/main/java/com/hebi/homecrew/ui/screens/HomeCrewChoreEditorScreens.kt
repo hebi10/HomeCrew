@@ -318,6 +318,7 @@ fun HomeCrewRepeatScreen(
                         }
                     }
                     .background(if (frequency == option) palette.subtle else palette.surface, RoundedCornerShape(4.dp))
+                    .border(1.dp, if (frequency == option) palette.ink else palette.border, RoundedCornerShape(4.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
@@ -451,6 +452,7 @@ fun HomeCrewAssignmentScreen(
                         }
                     }
                     .background(if (choice == option) palette.subtle else palette.surface, RoundedCornerShape(4.dp))
+                    .border(1.dp, if (choice == option) palette.ink else palette.border, RoundedCornerShape(4.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)

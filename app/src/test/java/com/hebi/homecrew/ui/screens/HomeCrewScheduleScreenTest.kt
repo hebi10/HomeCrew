@@ -10,6 +10,26 @@ class HomeCrewScheduleScreenTest {
     private val today = LocalDate.of(2026, 11, 11)
 
     @Test
+    fun panesRespectNarrowWindowsAndLargeType() {
+        assertFalse(useSchedulePanes(412f, 1f, CalendarMode.WEEK))
+        assertTrue(useSchedulePanes(740f, 1f, CalendarMode.WEEK))
+        assertFalse(useSchedulePanes(740f, 1.6f, CalendarMode.WEEK))
+        assertTrue(useSchedulePanes(1100f, 1.6f, CalendarMode.MONTH))
+        assertFalse(useSchedulePanes(1100f, 1f, CalendarMode.DAY))
+    }
+
+    @Test
+    fun memberNamedAllDoesNotIncludeOtherPeople() {
+        val all = DemoChore("one", ChoreDefinition("one", "청소", "청소", "전체", "매일", 2, "09:00"), today)
+        val other = all.copy(id = "two", definition = all.definition.copy(id = "two", owner = "친구"))
+        val entries = listOf(all, other)
+        assertEquals(listOf(all), scheduleChoresForMember(entries, "전체"))
+        assertEquals(2, scheduleChoresForMember(entries, ALL_SCHEDULE_MEMBERS).size)
+        assertEquals(listOf("one"), filterChoreList(entries.map { it.definition }, entries, today,
+            ChoreListSelection(member = "전체")).map { it.definition.id })
+    }
+
+    @Test
     fun monthNavigationHandlesLeapDayAndYearBoundary() {
         assertEquals(
             LocalDate.of(2028, 2, 29),
