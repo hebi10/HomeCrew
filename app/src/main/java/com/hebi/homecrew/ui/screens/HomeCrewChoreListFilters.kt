@@ -21,13 +21,13 @@ internal data class ChoreListSelection(
     val query: String = "",
     val category: String = CHORE_LIST_ALL,
     val status: String = CHORE_LIST_ALL,
-    val member: String = CHORE_LIST_ALL,
+    val member: String = ALL_SCHEDULE_MEMBERS,
     val repeat: ChoreListRepeatFilter = ChoreListRepeatFilter.ALL,
     val sort: ChoreListSort = ChoreListSort.NAME
 ) {
     val hasFilters: Boolean
         get() = query.isNotBlank() || category != CHORE_LIST_ALL ||
-            status != CHORE_LIST_ALL || member != CHORE_LIST_ALL ||
+            status != CHORE_LIST_ALL || member != ALL_SCHEDULE_MEMBERS ||
             repeat != ChoreListRepeatFilter.ALL || sort != ChoreListSort.NAME
 }
 
@@ -103,7 +103,7 @@ internal fun filterChoreList(
         val matchesText = definition.name.contains(query, ignoreCase = true)
         val matchesCategory = selection.category == CHORE_LIST_ALL ||
             definition.category == selection.category
-        val matchesMember = selection.member == CHORE_LIST_ALL ||
+        val matchesMember = selection.member == ALL_SCHEDULE_MEMBERS ||
             selection.member in entry.participants
         val isRecurring = isRecurringChore(definition, today)
         val matchesRepeat = when (selection.repeat) {
