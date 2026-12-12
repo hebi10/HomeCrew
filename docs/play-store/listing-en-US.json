@@ -1,0 +1,7 @@
+{
+  "language": "en-US",
+  "title": "HomeCrew",
+  "shortDescription": "Plan chores on one device and see who did what, even when plans changed.",
+  "fullDescription": "Start on your own and add the names of people you live with whenever you like. Use one device to plan chores and keep a record of who actually did them.\n\nDivide the work\n• Pick from templates or add your own chores.\n• Assign one person, rotate turns or balance the workload.\n• Repeat daily, weekly, every other week, monthly or at a custom interval. Stop after today and keep your history.\n\nCheck the schedule\n• Switch between month, week and day views. Mark a chore done, undo a check or skip one occurrence.\n• If someone else helped out, record who finished the chore in its details.\n• Compare assignments and completed work in weekly and monthly summaries.\n• Choose a daily reminder or reminders for individual chores. Battery settings can delay or prevent notifications.\n\nKeep your records\n• Google sign-in is optional. Chores stay on one device. This version does not support invitations, cross-device sync or cloud backup.\n• Save a backup in Settings before changing phones. The backup file is unencrypted. Keep it private. Restoring a backup replaces your chores and history.",
+  "releaseNotes": "Start solo, credit the person who completed a chore, stop a routine after today and choose reminders for individual chores. We also fixed the first date for recurring chores and improved filters and schedules for large text and tablets."
+}
