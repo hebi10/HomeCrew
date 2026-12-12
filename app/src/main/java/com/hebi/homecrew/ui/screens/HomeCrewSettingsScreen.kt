@@ -352,7 +352,7 @@ fun HomeCrewSettingsScreen(
         if (section == SettingsSection.REMINDER) item {
             Text("오늘 할 일 알림", style = MaterialTheme.typography.titleMedium)
             Text(
-                "선택한 시간 이후 하루 한 번 남은 집안일 수를 알려드립니다. " +
+                "선택한 시간 이후 하루 한 번 남은 집안일 수를 알려드립니다. 집안일별 알림은 각 집안일 상세에서 따로 설정합니다. " +
                     "배터리 절약 정책에 따라 실제 전달 시각은 달라질 수 있습니다.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.muted

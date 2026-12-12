@@ -181,7 +181,8 @@ fun HomeCrewLocalDataScreen(
                         busy = true
                         try {
                             viewModel.restoreLocalBackup(data)
-                            message = "백업 데이터를 복원했습니다."
+                            com.hebi.homecrew.reminder.HomeCrewChoreReminders.clear(context)
+                            message = "복원했습니다. 집안일별 알림은 상세에서 다시 켜 주세요."
                         } catch (error: Exception) {
                             message = error.message ?: "복원에 실패했습니다. 기존 데이터는 유지됩니다."
                         } finally {

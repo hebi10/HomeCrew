@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HomeCrewReminderScheduler.apply(applicationContext)
+        com.hebi.homecrew.reminder.HomeCrewChoreReminders.schedule(applicationContext)
         enableEdgeToEdge()
 
         setContent {
