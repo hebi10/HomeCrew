@@ -2,6 +2,8 @@ package com.hebi.homecrew.ui.setup
 
 import com.hebi.homecrew.ui.screens.ChoreDefinition
 import com.hebi.homecrew.ui.screens.DemoChore
+import com.hebi.homecrew.ui.screens.legacyRepeat
+import com.hebi.homecrew.ui.screens.nextChoreDates
 import java.time.LocalDate
 
 data class HouseholdSetup(
@@ -82,10 +84,13 @@ fun previewChoresForSetup(
                 points = template.points,
                 time = template.time
             )
+            val firstDate = nextChoreDates(
+                today, legacyRepeat(template.repeat, today), today, today.plusDays(62)
+            ).first()
             DemoChore(
-                id = "${template.id}-${today.toEpochDay()}",
+                id = "${template.id}-${firstDate.toEpochDay()}",
                 definition = definition,
-                date = today
+                date = firstDate
             )
         }
 }

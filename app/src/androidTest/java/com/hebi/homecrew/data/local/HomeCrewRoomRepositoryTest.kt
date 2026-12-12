@@ -66,6 +66,27 @@ class HomeCrewRoomRepositoryTest {
     )
 
     @Test
+    fun recyclingSkipsWednesdayAndKeepsHistoryAfterReopen() = runBlocking {
+        val start = LocalDate.of(2026, 12, 2)
+        val household = setup(listOf("dishes", "recycle"))
+        repository.initializeIfNeeded(household, start)
+        val first = repository.snapshot().chores
+        assertEquals(listOf("dishes"), first.filter { it.date == start }.map { it.definition.id })
+        val recycling = first.filter { it.definition.id == "recycle" }.sortedBy { it.date }
+        assertEquals(listOf(start.plusDays(2), start.plusDays(6)), recycling.take(2).map { it.date })
+        repository.toggleCompleted(recycling.first().id, "민수")
+        repository.toggleSkipped(recycling[1].id, "외출")
+        reopenDatabase()
+        repository.initializeIfNeeded(household, start)
+        val after = repository.snapshot().chores
+        assertEquals(first.size, after.distinctBy { it.id }.size)
+        assertEquals(first.size, after.size)
+        assertEquals("민수", after.single { it.id == recycling.first().id }.completedBy)
+        assertTrue(after.single { it.id == recycling[1].id }.skipped)
+        assertFalse(after.any { it.definition.id == "recycle" && it.date == start })
+    }
+
+    @Test
     fun seedRunsOnceAndCompletionSurvivesDatabaseReopen() = runBlocking {
         val household = setup(listOf("dishes", "recycle"))
         repository.initializeIfNeeded(household, today)

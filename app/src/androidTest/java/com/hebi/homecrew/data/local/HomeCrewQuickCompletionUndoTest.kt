@@ -21,7 +21,7 @@ class HomeCrewQuickCompletionUndoTest {
         try {
             val dao = database.chores()
             val repository = HomeCrewRoomRepository(dao)
-            val today = LocalDate.of(2026, 12, 2)
+            val today = LocalDate.of(2026, 12, 1) // Tuesday is a scheduled recycling day.
             repository.initializeIfNeeded(
                 HouseholdSetup("우리 집", listOf("나", "지민"), "나", listOf("dishes", "recycle")),
                 today

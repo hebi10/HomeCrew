@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewQuickCompletionUndoTest.kt'
+      - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/HomeCrewActivityRestartTest.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/HomeCrewSharedPagesInstrumentedTest.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/HomeCrewSharedAdditionalScreensInstrumentedTest.kt'
@@ -59,6 +61,8 @@ jobs:
           ).splitlines())
           prefix = "app/src/androidTest/java/com/hebi/homecrew/qa/"
           cases = []
+          if "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt" in paths:
+              cases.append({"label": "repeat-first-date", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#recyclingSkipsWednesdayAndKeepsHistoryAfterReopen"})
           if (prefix + "HomeCrewSharedAdditionalScreensInstrumentedTest.kt" in paths or
               any("app/src/main/java/com/hebi/homecrew/ui/screens/" + name in paths for name in
                   ["HomeCrewSharedMemberManager.kt", "HomeCrewSharedChorePreviewDialog.kt",
