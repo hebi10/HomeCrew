@@ -59,6 +59,7 @@ fun HomeCrewMainScreens(
     onLocalMemberChange: suspend (String, String?) -> String? = { _, _ -> "구성원 변경을 지원하지 않는 화면입니다." }
 ) {
     val palette = LocalHomeCrewColors.current
+    val reminderContext = LocalContext.current.applicationContext
     val chores by viewModel.chores.collectAsState()
     val definitions by viewModel.definitions.collectAsState()
     val editor by viewModel.editor.collectAsState()
@@ -363,6 +364,7 @@ fun HomeCrewMainScreens(
                         scope.launch {
                             try {
                                 viewModel.deleteDefinitionPersisted(definition.id)
+                                com.hebi.homecrew.reminder.HomeCrewChoreReminders.set(reminderContext, definition.id, false)
                                 detailId = null
                                 selectedOccurrenceId = null
                                 tab = HomeTab.CHORES

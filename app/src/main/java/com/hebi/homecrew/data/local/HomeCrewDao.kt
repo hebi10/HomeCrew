@@ -17,8 +17,21 @@ data class HomeCrewRows(
 
 private const val SEED_KEY = "homecrew.initial_household.v1"
 
+internal data class PendingReminder(val id: String, val name: String, val scheduledTime: String)
+
+private const val PENDING_TODAY =
+    "SELECT d.id, d.name, d.scheduledTime FROM chore_definitions d " +
+        "JOIN chore_occurrences o ON d.id = o.definitionId " +
+        "WHERE o.scheduledEpochDay = :day AND o.completed = 0 AND o.skippedAtEpochMillis IS NULL"
+
 @Dao
 abstract class HomeCrewDao {
+    @Query(PENDING_TODAY)
+    internal abstract suspend fun pendingReminders(day: Long): List<PendingReminder>
+
+    @Query(PENDING_TODAY + " AND d.id = :id")
+    internal abstract suspend fun pendingReminder(id: String, day: Long): PendingReminder?
+
     @Query("SELECT * FROM chore_definitions ORDER BY name COLLATE NOCASE, id")
     abstract fun observeDefinitions(): Flow<List<ChoreDefinitionEntity>>
 

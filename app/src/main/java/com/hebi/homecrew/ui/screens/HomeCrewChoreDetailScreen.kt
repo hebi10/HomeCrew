@@ -318,6 +318,9 @@ fun HomeCrewChoreDetailScreen(
                     }
                 }
             }
+            item(key = "reminder-" + definition.id) {
+                ChoreReminderControl(definition)
+            }
             item {
                 HomeCrewSecondaryButton(
                     text = "집안일 수정",

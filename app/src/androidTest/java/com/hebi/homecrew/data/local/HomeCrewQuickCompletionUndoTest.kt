@@ -31,10 +31,13 @@ class HomeCrewQuickCompletionUndoTest {
             val recycle = todaysChores.single { it.definition.id == "recycle" }
             repository.toggleSkipped(dishes.id, "외출")
             val skipped = dao.findOccurrence(dishes.id)
+            assertEquals(listOf("recycle"), dao.pendingReminders(today.toEpochDay()).map { it.id })
+            assertEquals(null, dao.pendingReminder("dishes", today.toEpochDay()))
 
             val change = repository.toggleCompletedWithUndo(dishes.id, "지민")
             repository.toggleCompleted(recycle.id, "나")
             assertEquals("지민", dao.findOccurrence(dishes.id)?.completedBy)
+            assertTrue(dao.pendingReminders(today.toEpochDay()).isEmpty())
             assertTrue(repository.undoCompletion(change))
             assertEquals(skipped, dao.findOccurrence(dishes.id))
             assertEquals("나", dao.findOccurrence(recycle.id)?.completedBy)
