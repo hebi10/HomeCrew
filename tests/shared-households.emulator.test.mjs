@@ -675,3 +675,81 @@ test('account deletion preflight inventories current and historical references w
   assert.equal(unindexed.indexIssues,1);
   assert.equal(unindexed.deletionAllowed,false);
 });
+
+test('two signed-in friends see a live completion, reconnect, undo and lose access on removal',
+  { timeout: 180_000 }, async t => {
+    const { initializeApp, deleteApp } = await import('firebase/app');
+    const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut } =
+      await import('firebase/auth');
+    const { getFirestore, connectFirestoreEmulator, onSnapshot, disableNetwork,
+      enableNetwork, getDocFromServer, terminate } = await import('firebase/firestore');
+
+    async function phone() {
+      const app = initializeApp({ projectId: project, apiKey: 'demo-key' }, randomUUID());
+      const auth = getAuth(app);
+      connectAuthEmulator(auth, 'http://' + authHost, { disableWarnings: true });
+      const db = getFirestore(app);
+      connectFirestoreEmulator(db, '127.0.0.1', 8080);
+      t.after(async () => {
+        await terminate(db);
+        await signOut(auth);
+        await deleteApp(app);
+      });
+      const { user } = await createUserWithEmailAndPassword(
+        auth, randomUUID() + '@example.invalid', randomUUID(),
+      );
+      return { db, uid: user.uid, token: await user.getIdToken() };
+    }
+
+    const [owner, friend] = await Promise.all([phone(), phone()]);
+    assert.notEqual(owner.uid, friend.uid);
+    const { householdId } = await call('createSharedHousehold',
+      { name: '친구와 우리 집', requestId: randomUUID() }, owner);
+    const { inviteCode } = await call('createHouseholdInvite', { householdId }, owner);
+    assert.equal((await call('acceptHouseholdInvite', { inviteCode }, friend)).householdId, householdId);
+    const chore = { id: randomUUID(), name: '설거지', category: '주방',
+      description: '', points: 2, assigneeUid: owner.uid };
+    await call('createRemoteChore', { householdId, chore }, owner);
+    const { occurrenceId } = await call('ensureRemoteOccurrence', {
+      householdId, choreId: chore.id, scheduledEpochDay: Math.floor((Date.now() + 9 * 3600000) / 86400000),
+    }, owner);
+    const occurrence = client => doc(client.db, 'households', householdId, 'occurrences', occurrenceId);
+    const observations = [];
+    let streamError;
+    const unsubscribe = onSnapshot(occurrence(owner), { includeMetadataChanges: true }, snapshot => {
+      if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.exists()) {
+        observations.push(snapshot.data());
+      }
+    }, error => { streamError = error; });
+    async function received(revision) {
+      const deadline = Date.now() + 20_000;
+      while (Date.now() < deadline) {
+        if (streamError) throw streamError;
+        const record = observations.find(item => item.revision === revision);
+        if (record) return record;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.fail('Missing confirmed change for revision ' + revision);
+    }
+
+    try {
+      assert.equal((await received(1)).completed, false);
+      const completion = { householdId, occurrenceId, completed: true,
+        requestId: randomUUID(), expectedRevision: 1 };
+      await call('recordChoreCompletion', completion, friend);
+      const live = await received(2);
+      assert.equal(live.assignedUid, owner.uid);
+      assert.equal(live.completedByUid, friend.uid);
+      assert.equal(live.completed, true);
+      await disableNetwork(owner.db);
+      await call('recordChoreCompletion', { ...completion, completed: false,
+        requestId: randomUUID(), expectedRevision: 2 }, friend);
+      await enableNetwork(owner.db);
+      assert.equal((await received(3)).completed, false);
+      assert.equal((await getDocFromServer(occurrence(friend))).data().revision, 3);
+      await call('removeHouseholdMember', { householdId, memberUid: friend.uid }, owner);
+      await assert.rejects(getDocFromServer(occurrence(friend)), error => error.code === 'permission-denied');
+    } finally {
+      unsubscribe();
+    }
+  });

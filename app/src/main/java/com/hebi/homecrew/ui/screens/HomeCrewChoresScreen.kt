@@ -3,7 +3,7 @@ package com.hebi.homecrew.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,7 +64,7 @@ fun HomeCrewChoresScreen(
     var search by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(CHORE_LIST_ALL) }
     var status by rememberSaveable { mutableStateOf(CHORE_LIST_ALL) }
-    var member by rememberSaveable { mutableStateOf(CHORE_LIST_ALL) }
+    var member by rememberSaveable { mutableStateOf(ALL_SCHEDULE_MEMBERS) }
     var repeatFilter by rememberSaveable { mutableStateOf(ChoreListRepeatFilter.ALL) }
     var sortMode by rememberSaveable { mutableStateOf(ChoreListSort.NAME) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
@@ -75,8 +74,7 @@ fun HomeCrewChoresScreen(
     val visibleCategory = category.takeIf { selected ->
         selected == CHORE_LIST_ALL || definitions.any { it.category == selected }
     } ?: CHORE_LIST_ALL
-    val visibleMember = member.takeIf { it == CHORE_LIST_ALL || it in members }
-        ?: CHORE_LIST_ALL
+    val visibleMember = member.takeIf { it in members } ?: ALL_SCHEDULE_MEMBERS
     val selection = ChoreListSelection(
         query = search,
         category = visibleCategory,
@@ -91,7 +89,7 @@ fun HomeCrewChoresScreen(
         search = ""
         category = CHORE_LIST_ALL
         status = CHORE_LIST_ALL
-        member = CHORE_LIST_ALL
+        member = ALL_SCHEDULE_MEMBERS
         repeatFilter = ChoreListRepeatFilter.ALL
         sortMode = ChoreListSort.NAME
     }
@@ -144,9 +142,9 @@ fun HomeCrewChoresScreen(
                 )
             }
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4),
                     horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
                 ) {
                     listOf(
@@ -182,12 +180,12 @@ fun HomeCrewChoresScreen(
                     }
                 }
                 Text(
-                    "${visible.size}개 표시 · 전체 ${definitions.size}개 등록된 작업 원본",
+                    "집안일 ${definitions.size}개 중 ${visible.size}개 표시",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.muted
                 )
                 Text(
-                    "예정·완료·건너뜀은 오늘 회차, 기한 초과는 지난 미완료 회차 기준",
+                    "예정·완료·건너뜀은 오늘 기준입니다. 기한 초과는 지난 미완료만 표시합니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.muted
                 )
@@ -215,7 +213,7 @@ fun HomeCrewChoresScreen(
                         )
                         ChoreListChoiceGroup(
                             title = "구성원",
-                            options = listOf(CHORE_LIST_ALL) + members.distinct(),
+                            options = listOf(ALL_SCHEDULE_MEMBERS) + members.distinct(),
                             selected = visibleMember,
                             onSelect = { member = it }
                         )
@@ -307,13 +305,14 @@ private fun ChoreListChoiceGroup(
             style = MaterialTheme.typography.labelLarge,
             color = palette.muted
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4),
             horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
         ) {
             options.forEach { option ->
                 HomeCrewFilterChip(
-                    label = option,
+                    label = option.ifEmpty { "전체 구성원" },
                     selected = selected == option,
                     onClick = { onSelect(option) }
                 )

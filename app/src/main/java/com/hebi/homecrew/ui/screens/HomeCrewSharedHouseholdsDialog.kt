@@ -35,7 +35,8 @@ import com.hebi.homecrew.data.cloud.HomeCrewCloudInvite
 import com.hebi.homecrew.data.cloud.HomeCrewSharedHouseholdGateway
 import com.hebi.homecrew.data.cloud.SharedHouseholdSummary
 import com.hebi.homecrew.data.cloud.normalizeCloudHouseholdName
-import com.hebi.homecrew.data.cloud.normalizeHomeCrewInviteCode
+import com.hebi.homecrew.data.cloud.friendInviteCode
+import com.hebi.homecrew.data.cloud.friendInviteText
 import com.hebi.homecrew.data.cloud.sharedHouseholdCreateRequest
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
@@ -171,7 +172,7 @@ internal fun HomeCrewSharedHouseholdsDialog(
     }
 
     val validName = runCatching { normalizeCloudHouseholdName(name) }.getOrNull()
-    val validCode = runCatching { normalizeHomeCrewInviteCode(joinCode) }.getOrNull()
+    val validCode = friendInviteCode(joinCode)
     val title = when (page) {
         SharedSpacePage.LIST -> "공동 공간 관리"
         SharedSpacePage.DETAIL -> "공동 공간 설정"
@@ -191,7 +192,7 @@ internal fun HomeCrewSharedHouseholdsDialog(
                     message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     when (page) {
                         SharedSpacePage.LIST -> {
-                            Text("개발 미리보기입니다. 현재 기기의 집안일과 완료 기록은 자동으로 이전하거나 공유하지 않습니다.",
+                            Text("친구와 같은 공간에 참여하면 서로의 집안일과 완료 기록을 볼 수 있습니다. 이 휴대폰의 기존 기록은 자동으로 공유하지 않습니다.",
                                 style = MaterialTheme.typography.bodySmall, color = palette.muted)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +255,7 @@ internal fun HomeCrewSharedHouseholdsDialog(
                                         TextButton(enabled = !busy && detail.memberCount < 8,
                                             onClick = { openPage(SharedSpacePage.INVITE) },
                                             modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
-                                            Text("가족 초대")
+                                            Text("친구·가족 초대")
                                         }
                                         if (detail.memberCount >= 8) Text("공동 공간은 최대 8명까지 참여할 수 있습니다.",
                                             style = MaterialTheme.typography.bodySmall, color = palette.muted)
@@ -274,12 +275,13 @@ internal fun HomeCrewSharedHouseholdsDialog(
                             Button(enabled = !busy && loaded && validName != null, onClick = {
                                 val request = sharedHouseholdCreateRequest(name, requestId)
                                 runAction {
-                                    gateway.create(request)
+                                    val createdId = gateway.create(request)
                                     name = ""
                                     requestId = UUID.randomUUID().toString()
                                     refresh()
-                                    page = SharedSpacePage.LIST
-                                    message = "공동 공간을 만들었습니다."
+                                    detailId = createdId.takeIf { id -> households.any { it.id == id } }
+                                    page = if (detailId == null) SharedSpacePage.LIST else SharedSpacePage.DETAIL
+                                    message = "공동 공간을 만들었습니다. 친구를 초대해 보세요."
                                 }
                             }, modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
                                 Text("공동 공간 만들기")
@@ -289,13 +291,13 @@ internal fun HomeCrewSharedHouseholdsDialog(
                         SharedSpacePage.INVITE -> {
                             if (loaded && detail?.isOwner == true && detail.memberCount < 8) {
                                 Text(detail.name, style = MaterialTheme.typography.titleMedium)
-                                Text("초대 코드는 1회 사용 후 만료되며 유효기간이 있습니다.",
+                                Text("코드를 받은 사람이 이 공간에 참여할 수 있습니다. 초대할 친구 한 명에게만 전달하세요.",
                                     style = MaterialTheme.typography.bodySmall, color = palette.muted)
                                 Button(enabled = !busy, onClick = {
                                     invitation = null
                                     runAction { invitation = gateway.invite(detail.id) }
                                 }, modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
-                                    Text("가족 초대 코드 발급")
+                                    Text("초대 코드 발급")
                                 }
                                 invitation?.takeIf { it.householdId == detail.id }?.let { invite ->
                                     BorderedSection {
@@ -315,7 +317,7 @@ internal fun HomeCrewSharedHouseholdsDialog(
                                                 }
                                                 val sendIntent = Intent(Intent.ACTION_SEND)
                                                     .setType("text/plain")
-                                                    .putExtra(Intent.EXTRA_TEXT, invite.inviteCode)
+                                                    .putExtra(Intent.EXTRA_TEXT, friendInviteText(invite.inviteCode))
                                                 try {
                                                     activity.startActivity(Intent.createChooser(sendIntent, null))
                                                 } catch (_: ActivityNotFoundException) {
@@ -327,21 +329,34 @@ internal fun HomeCrewSharedHouseholdsDialog(
                                     }
                                 }
                             }
-                            Text("초대 코드로 참여하기", style = MaterialTheme.typography.titleMedium)
-                            OutlinedTextField(value = joinCode, onValueChange = { if (it.length <= 30) joinCode = it },
-                                enabled = !busy, label = { Text("초대 코드") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            Button(enabled = !busy && loaded && validCode != null, onClick = {
-                                val code = validCode ?: return@Button
-                                runAction {
-                                    gateway.join(code)
-                                    joinCode = ""
-                                    detailId = null
-                                    refresh()
-                                    page = SharedSpacePage.LIST
-                                    message = "공동 공간에 참여했습니다."
+                            if (detailId == null) {
+                                Text("친구가 보낸 초대 메시지 전체 또는 코드만 붙여넣으세요.")
+                                Text("수락하면 이 공간의 구성원이 내 참여와 공동 집안일 기록을 볼 수 있습니다.",
+                                    style = MaterialTheme.typography.bodySmall, color = palette.muted)
+                                OutlinedTextField(
+                                    value = joinCode,
+                                    onValueChange = { joinCode = it.take(257) },
+                                    enabled = !busy,
+                                    label = { Text("초대 코드") },
+                                    isError = joinCode.isNotBlank() && validCode == null,
+                                    modifier = Modifier.fillMaxWidth(), maxLines = 4
+                                )
+                                if (joinCode.isNotBlank() && validCode == null) {
+                                    Text("숫자와 A~F로 된 16자리 코드를 확인해 주세요.", color = palette.error)
                                 }
-                            }, modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
-                                Text("초대 수락")
+                                Button(enabled = !busy && loaded && validCode != null, onClick = {
+                                    val code = validCode ?: return@Button
+                                    runAction {
+                                        val joinedId = gateway.join(code)
+                                        joinCode = ""
+                                        refresh()
+                                        detailId = joinedId.takeIf { id -> households.any { it.id == id } }
+                                        page = if (detailId == null) SharedSpacePage.LIST else SharedSpacePage.DETAIL
+                                        message = "참여했습니다. 공동 집안일을 열어 친구와 함께 확인하세요."
+                                    }
+                                }, modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
+                                    Text("초대 수락")
+                                }
                             }
                             if (!loaded && !busy) TextButton(onClick = { runAction { refresh() } }) { Text("새로고침") }
                         }

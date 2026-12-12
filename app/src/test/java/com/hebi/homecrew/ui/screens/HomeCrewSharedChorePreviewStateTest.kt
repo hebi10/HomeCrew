@@ -1,5 +1,6 @@
 package com.hebi.homecrew.ui.screens
 
+import com.hebi.homecrew.data.cloud.RemoteHouseholdMember
 import com.hebi.homecrew.data.cloud.RemoteChore
 import com.hebi.homecrew.data.cloud.RemoteHouseholdReadGateway
 import com.hebi.homecrew.data.cloud.RemoteOccurrence
@@ -57,6 +58,25 @@ class HomeCrewSharedChorePreviewStateTest {
             SharedChorePreviewState.Ready(live),
             SharedChorePreviewState.Unavailable
         ), states)
+    }
+
+    @Test fun bothFriendsSeeTheSameCompletionWithoutLeakingAccountIds() {
+        val initial = snapshot()
+        val task = initial.occurrences.first().copy(completed = true, completedByUid = "friend-private-id")
+        val live = initial.copy(occurrences = listOf(task), members = listOf(
+            RemoteHouseholdMember("owner", true, "방장"),
+            RemoteHouseholdMember("friend-private-id", false, "지민")
+        ))
+        val ownerRow = sharedChoreDay(live, day, "owner").rows.single()
+        val friendRow = sharedChoreDay(live, day, "friend-private-id").rows.single()
+        assertEquals(true, ownerRow.assignedToMe)
+        assertEquals(false, ownerRow.completedByMe)
+        assertEquals("지민", ownerRow.performerLabel)
+        assertEquals(false, friendRow.assignedToMe)
+        assertEquals(true, friendRow.completedByMe)
+        assertEquals("나", friendRow.performerLabel)
+        val left = live.copy(members = live.members.take(1))
+        assertEquals("탈퇴한 구성원", sharedChoreDay(left, day, "owner").rows.single().performerLabel)
     }
 
     @Test fun dayRowsUseOccurrenceAssigneeAndDoNotInventMissingNames() {

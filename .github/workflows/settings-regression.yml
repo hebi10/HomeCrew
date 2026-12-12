@@ -3,6 +3,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewScheduleScreen.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoresScreen.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreEditorScreens.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewQuickCompletionUndoTest.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/HomeCrewActivityRestartTest.kt'
@@ -61,6 +64,15 @@ jobs:
           ).splitlines())
           prefix = "app/src/androidTest/java/com/hebi/homecrew/qa/"
           cases = []
+          screens = "app/src/main/java/com/hebi/homecrew/ui/screens/"
+          main_tabs = "com.hebi.homecrew.qa.MainScreensScreenshotTest#captureMainTabsAndBasicInteractions"
+          if screens + "HomeCrewScheduleScreen.kt" in paths:
+              cases.append({"label": "wide-schedule", "profile": "pixel_tablet", "font": "1.0", "test": main_tabs})
+          if screens + "HomeCrewChoresScreen.kt" in paths:
+              cases.append({"label": "wide-font-filters", "font": "1.6", "test": main_tabs})
+          if screens + "HomeCrewChoreEditorScreens.kt" in paths:
+              cases.append({"label": "editor-dark", "font": "1.0", "night": "yes",
+                  "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
           if "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt" in paths:
               cases.append({"label": "repeat-first-date", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#recyclingSkipsWednesdayAndKeepsHistoryAfterReopen"})
               cases.append({"label": "repeat-end-restore", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#endedRuleSurvivesRestoreWithoutRemovingSkippedOrCompletedDays"})
@@ -156,6 +168,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           FONT_SCALE: ${{ matrix.font }}
+          NIGHT_MODE: ${{ matrix.night || 'no' }}
           TEST_CASE: ${{ matrix.test }}
           REQUIRE_ACCOUNT_QA: ${{ matrix.label == 'account-large-font' || matrix.label == 'design-main-tabs' }}
           CAPTURE_DESIGN_TABS: ${{ matrix.label == 'design-main-tabs' }}
@@ -164,12 +177,12 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
-          profile: pixel_6
+          profile: ${{ matrix.profile || 'pixel_6' }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -accel on
           script: |
             adb shell settings put system font_scale "$FONT_SCALE"
-            adb shell cmd uimode night no
+            adb shell cmd uimode night "$NIGHT_MODE"
             ./gradlew --no-daemon connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CASE" "-Pandroid.testInstrumentationRunnerArguments.requireAccountQa=$REQUIRE_ACCOUNT_QA" "-Pandroid.testInstrumentationRunnerArguments.captureDesignTabs=$CAPTURE_DESIGN_TABS" "-Pandroid.testInstrumentationRunnerArguments.firstInstallMode=$FIRST_INSTALL_MODE" --stacktrace
       - name: Verify selected test actually ran
         env:

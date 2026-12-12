@@ -185,6 +185,13 @@ class HomeCrewRoomRepository(
         today: LocalDate
     ): String = guardedLocalWrite(dao) {
         require(validationError(draft, validMembers) == null) { "유효하지 않은 집안일입니다." }
+        if (draft.repeatEnded) {
+            val id = checkNotNull(draft.editingId)
+            check(dao.updateEndedDetails(
+                id, draft.name.trim(), draft.category, draft.description.trim(), clock()
+            ) == 1)
+            return@guardedLocalWrite id
+        }
         val ordered = orderedParticipants(draft.assignment.members, validMembers)
         val normalized = draft.copy(assignment = draft.assignment.copy(members = ordered))
         val id = normalized.editingId ?: "custom-${UUID.randomUUID()}"
@@ -321,7 +328,8 @@ class HomeCrewRoomRepository(
                     } ?: ChoreAssignmentMode.FIXED,
                     members = members
                 ),
-                startDate = entity.startEpochDay?.let(LocalDate::ofEpochDay)
+                startDate = entity.startEpochDay?.let(LocalDate::ofEpochDay),
+                repeatEnded = entity.repeatMode == ENDED_REPEAT_MODE
             )
         }
         val byId = definitions.associateBy { it.id }
