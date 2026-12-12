@@ -1,23 +1,26 @@
-# ASSET-02 — HomeCrew 한국어 스토어 설명 최신화
+# HomeCrew 등록 문안과 캡처 기준
 
-- 작업일: 2026-11-11
-- 앱: HomeCrew / com.hebi.homecrew / ko-KR
-- 구현 기준: main의 2-A-02 Room 로컬 저장 및 재실행 복원
-- Drive 검증: https://docs.google.com/document/d/1M9HaXG3hLBOP-yDOwckTs2kGo-Chu18GhIFQd6D0IO0/edit
-- 2-A-03 PR #12(건너뛰기, 자정 갱신, 백업/복원)은 main 미병합: 소개문에서 제외
+2026-12-12 기준 다음 Play 후보 버전의 초안입니다. 현재 설치본과 스토어 등록정보를 변경하지 않습니다.
 
-## 변경
-- title은 기존 HomeCrew 유지
-- shortDescription 및 fullDescription을 실제 지원 기능으로 정정
-- releaseNotes는 향후 새 바이너리 발행용으로만 정정; 등록정보 워크플로에서는 업로드하지 않음
+- [한국어](listing-ko.json)와 [영어](listing-en-US.json)의 앱 이름은 HomeCrew입니다. 두 문안 모두 한 기기에서 하는 분담과 실제 완료자 기록을 설명합니다.
+- 한국어 수동 워크플로는 별도 승인 후 짧은 설명과 전체 설명만 갱신합니다. 이름, 이미지, 동영상, 다른 언어, 출시 노트와 트랙은 유지합니다. 영어 초안과 출시 노트는 게시 자동화 대상이 아닙니다.
+- 친구 초대·공동 공간·실시간 동기화는 배포용 빌드에서 꺼져 있으므로 홍보하지 않습니다. 테스트 데이터로 연출한 계정 화면도 제외합니다.
 
-## 독립 Google Play 스토어 수정
-- 소유자 hebi10이 병합된 PR에 정확한 댓글로 실행
-- 읽기 전용: /homecrew-listing-check-20261111
-- 설명 변경: /homecrew-listing-apply-20261111
-- WIF, google-play 환경, 동일 앱 전용 Play 발행 동시성 그룹
-- Google Play edits.listings PATCH로 ko-KR의 shortDescription/fullDescription만 변경
-- 기존 앱 이름, 동영상, 다른 언어, AAB, 트랙, 스크린샷 보존
-- commit 전 검증 및 fresh edit readback. ERROR_IF_IN_REVIEW 및 changesNotSentForReview=true, 계정이 해당 옵션을 거부하면 우회하지 않고 중단
-- 심사 상태·테스터 설치 가능 여부는 Play Console에서 별도 확인
-- 메타데이터만 바꾸는 main 병합은 [skip ci] 메세지로 CI 후속 자동 AAB 배포를 피함
+## 스마트폰 캡처 순서
+
+| 순서 | 장면 | 확인 기준 |
+|---|---|---|
+| 1 | 오늘의 할 일 | 진행률, 담당자, 빠른 완료 |
+| 2 | 주간 일정 | 날짜 선택과 집안일 목록 |
+| 3 | 집안일 목록 | 검색과 필터 |
+| 4 | 반복 설정 | 선택 요일과 첫 예정일 |
+| 5 | 담당 방식 | 순번제 또는 업무량 균형 |
+| 6 | 통계 | 구성원별 배정과 실제 완료 |
+
+최종 main의 성공한 UI-R09에서 일반 글꼴 스마트폰의 실제 앱 PNG만 추립니다. 별도 태블릿 슬롯은 태블릿 캡처에서 고릅니다. 오류·실패 화면이나 초대 코드·테스트 계정 정보가 포함되면 제외합니다. 시안과 합성 이미지를 실제 캡처에 섞지 않습니다.
+
+## 공개 전 확인
+
+- 두 정책 URL의 HTTPS 응답과 내용, 계정 삭제 안내 및 Play 설치본의 Google 로그인을 확인합니다.
+- 내부 테스트 설치본에서 실제 문안과 기능이 일치하는지 검토합니다.
+- 등록정보 게시와 트랙 승격은 분리합니다. 등록정보의 공개 결과는 적용 후 다시 조회합니다.

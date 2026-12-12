@@ -48,6 +48,18 @@ class ListingTests(unittest.TestCase):
         self.assertIn("저장", data["fullDescription"])
         self.assertIn("동기화", data["fullDescription"])
 
+    def test_english_draft_and_local_only_scope(self):
+        ko = listing_ko.load_listing()
+        en = json.loads(listing_ko.DEFAULT.with_name("listing-en-US.json").read_text(encoding="utf-8"))
+        self.assertEqual("en-US", en["language"])
+        self.assertEqual(ko["title"], en["title"])
+        for key, limit in listing_ko.LIMITS.items():
+            self.assertTrue(0 < len(en[key].strip()) <= limit)
+        self.assertIn("자동 동기화와 클라우드 백업은 제공하지 않습니다", ko["fullDescription"])
+        self.assertIn("does not support invitations, cross-device sync or cloud backup", en["fullDescription"])
+        with self.assertRaises(ValueError):
+            listing_ko.load_listing(listing_ko.DEFAULT.with_name("listing-en-US.json"))
+
     def test_stale_claim_rejected(self):
         data = listing_ko.load_listing()
         data["fullDescription"] = "프로세스 종료 후 초기화됩니다."
