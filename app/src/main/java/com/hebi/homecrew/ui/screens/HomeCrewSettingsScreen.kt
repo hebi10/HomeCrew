@@ -603,7 +603,7 @@ fun HomeCrewSettingsScreen(
                         }
                         if (reminderBlocked) {
                             SettingsFeedback(
-                                "기기에서 알림이 차단됐습니다. HomeCrew 알림과 ‘오늘의 집안일’을 허용해 주세요.",
+                                "기기에서 알림이 차단됐습니다. 앱 알림과 ‘오늘의 집안일’을 허용해 주세요.",
                                 isError = true
                             )
                             TextButton(onClick = {
@@ -618,7 +618,7 @@ fun HomeCrewSettingsScreen(
                                     context.startActivity(intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                                 }.onFailure {
                                     android.widget.Toast.makeText(
-                                        context, "기기 설정에서 HomeCrew 알림을 열어 주세요.", android.widget.Toast.LENGTH_SHORT
+                                        context, "기기 설정에서 앱 알림을 허용해 주세요.", android.widget.Toast.LENGTH_SHORT
                                     ).show()
                                 }
                             }) { Text("기기 알림 설정 열기") }
@@ -670,7 +670,7 @@ fun HomeCrewSettingsScreen(
                     SettingsForm {
                         Text("데이터 보관", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "집·구성원·집안일·완료 기록은 이 기기에 저장됩니다. 다른 기기와 자동 동기화되지 않으며 앱 데이터 삭제 시 기록이 사라질 수 있습니다.",
+                            "HomeCrew의 새 이름은 고루살림입니다. 이 기기에 기록한 집과 집안일은 그대로 유지됩니다. 공동 집을 선택해도 기기 기록은 자동으로 공유되지 않으며 앱 데이터 삭제 시 사라질 수 있습니다.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.muted
                         )

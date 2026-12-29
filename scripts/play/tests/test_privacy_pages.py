@@ -18,7 +18,12 @@ class HomeCrewPrivacyPagesPolicyTests(unittest.TestCase):
         deletion = (ROOT / "docs/delete-account.html").read_text(encoding="utf-8")
         policy = (ROOT / "docs/privacy-policy.html").read_text(encoding="utf-8")
         self.assertIn('mailto:asdlkj0104@gmail.com?subject=', deletion)
-        self.assertIn("HomeCrew", deletion)
+        self.assertIn("<h1>고루살림 계정 삭제 요청</h1>", deletion)
+        self.assertIn("<h1>고루살림 개인정보처리방침</h1>", policy)
+        for page in (policy, deletion):
+            self.assertIn("기존 HomeCrew", page)
+        self.assertIn("집 소유자가 승인", policy)
+        self.assertIn("별명", policy)
         self.assertIn("Firebase Authentication", deletion)
         self.assertIn("Firebase Authentication", policy)
         self.assertIn('href="delete-account.html"', policy)

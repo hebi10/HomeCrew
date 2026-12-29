@@ -105,7 +105,7 @@ internal fun HomeCrewSetupFlow(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (invalid: IllegalArgumentException) {
-                error = invalid.message ?: "올바른 HomeCrew 백업 파일을 선택해 주세요."
+                error = invalid.message ?: "고루살림 또는 기존 HomeCrew 백업 파일을 선택해 주세요."
             } catch (_: Exception) {
                 error = "백업 파일을 열지 못했습니다. 다시 선택해 주세요."
             } finally {
@@ -242,7 +242,7 @@ internal fun HomeCrewSetupFlow(
                         horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
                     ) {
                         Icon(Icons.Outlined.Home, contentDescription = null, modifier = Modifier.size(36.dp))
-                        Text("HomeCrew", style = MaterialTheme.typography.headlineMedium)
+                        Text(androidx.compose.ui.res.stringResource(com.hebi.homecrew.R.string.app_name), style = MaterialTheme.typography.headlineMedium)
                     }
                     val shared = com.hebi.homecrew.ui.screens.LocalSharedSpaceLauncher.current
                     shared?.let { open ->

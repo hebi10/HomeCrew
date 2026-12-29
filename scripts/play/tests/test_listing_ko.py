@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -42,8 +43,16 @@ class FakePlay:
 
 
 class ListingTests(unittest.TestCase):
+    def test_main_label_changes_but_restricted_test_build_remains_distinct(self):
+        src = Path(__file__).resolve().parents[3] / "app/src"
+        for variant, expected in (("main", "고루살림"), ("friendsTest", "HomeCrew Friends")):
+            with self.subTest(variant=variant):
+                resources = ElementTree.parse(src / variant / "res/values/strings.xml")
+                self.assertEqual(expected, resources.findtext("string[@name='app_name']"))
+
     def test_real_copy_validates(self):
         data = listing_ko.load_listing()
+        self.assertEqual("고루살림 - 집안일 분담과 일정", data["title"])
         self.assertLessEqual(len(data["shortDescription"]), 80)
         self.assertIn("저장", data["fullDescription"])
         self.assertIn("동기화", data["fullDescription"])
@@ -52,13 +61,23 @@ class ListingTests(unittest.TestCase):
         ko = listing_ko.load_listing()
         en = json.loads(listing_ko.DEFAULT.with_name("listing-en-US.json").read_text(encoding="utf-8"))
         self.assertEqual("en-US", en["language"])
-        self.assertEqual(ko["title"], en["title"])
+        self.assertEqual("HomeCrew", en["title"])  # Only the Korean draft was approved for renaming.
         for key, limit in listing_ko.LIMITS.items():
             self.assertTrue(0 < len(en[key].strip()) <= limit)
         self.assertIn("자동 동기화와 클라우드 백업은 제공하지 않습니다", ko["fullDescription"])
         self.assertIn("does not support invitations, cross-device sync or cloud backup", en["fullDescription"])
         with self.assertRaises(ValueError):
             listing_ko.load_listing(listing_ko.DEFAULT.with_name("listing-en-US.json"))
+
+    def test_incorrect_korean_title_rejected(self):
+        data = listing_ko.load_listing()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "incorrect-title.json"
+            for title in ("HomeCrew", "고루살림", "Unrelated"):
+                with self.subTest(title=title):
+                    path.write_text(json.dumps({**data, "title": title}), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        listing_ko.load_listing(path)
 
     def test_stale_claim_rejected(self):
         data = listing_ko.load_listing()
@@ -78,6 +97,19 @@ class ListingTests(unittest.TestCase):
         self.assertEqual(result["status"], "read_only_listing_verified")
         self.assertFalse(any(m == "PATCH" or ":commit" in p for m, p, _ in fake.calls))
 
+    def test_different_live_title_needs_separate_approval_even_if_descriptions_match(self):
+        for short in (listing_ko.load_listing()["shortDescription"], "old text"):
+            with self.subTest(short=short):
+                fake = FakePlay({**listing_ko.load_listing(), "title": "HomeCrew", "shortDescription": short})
+                with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main"}), patch.object(listing_ko, "HttpTransport", return_value=fake):
+                    result = listing_ko.run("check", token="test")
+                    self.assertFalse(result["matchesRequestedTitle"])
+                    self.assertTrue(result["titleChangeRequiresSeparateApproval"])
+                    self.assertEqual("HomeCrew", result["preserveTitle"])
+                    with self.assertRaisesRegex(listing_ko.ReleaseError, "separate approval"):
+                        listing_ko.run("apply", token="test")
+                self.assertFalse(any(m in ("PATCH", "PUT") or ":commit" in p for m, p, _ in fake.calls))
+
     def test_apply_preserves_title_video_other_languages_and_tracks(self):
         target = listing_ko.load_listing()
         target["shortDescription"] = "old"
@@ -87,6 +119,9 @@ class ListingTests(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main"}), patch.object(listing_ko, "HttpTransport", return_value=fake):
             result = listing_ko.run("apply", token="test")
         self.assertEqual(result["status"], "api_committed_and_fresh_readback_verified")
+        self.assertTrue(result["matchesRequestedTitle"])
+        self.assertFalse(result["titleChangeRequiresSeparateApproval"])
+        self.assertEqual(fake.ko["title"], "고루살림 - 집안일 분담과 일정")
         self.assertEqual(fake.ko["video"], "example")
         self.assertEqual(fake.en["shortDescription"], "Keep")
         self.assertEqual(len([1 for m, p, _ in fake.calls if m == "PATCH"]), 1)

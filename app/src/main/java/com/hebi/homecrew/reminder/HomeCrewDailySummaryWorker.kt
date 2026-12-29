@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.hebi.homecrew.MainActivity
+import com.hebi.homecrew.R
 import com.hebi.homecrew.data.local.HomeCrewDatabase
 import com.hebi.homecrew.data.local.HomeCrewRoomRepository
 import com.hebi.homecrew.ui.setup.LocalHouseholdStore
@@ -109,7 +110,7 @@ internal class HomeCrewDailySummaryWorker(
         )
         val notification = NotificationCompat.Builder(context, DAILY_SUMMARY_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("HomeCrew · 오늘의 집안일")
+            .setContentTitle("${context.getString(R.string.app_name)} · 오늘의 집안일")
             .setContentText("오늘 남은 집안일 ${remaining}건")
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

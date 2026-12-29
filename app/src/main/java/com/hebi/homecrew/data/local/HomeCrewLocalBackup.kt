@@ -129,7 +129,7 @@ object HomeCrewLocalBackup {
         try {
             val root = JSONObject(content)
             require(root.getString("format") == FORMAT && root.getInt("version") == VERSION) {
-                "지원하지 않는 HomeCrew 백업 형식입니다."
+                "지원하지 않는 백업 형식입니다."
             }
             val members = root.getJSONArray("householdMembers")
             val backedUpMembers = List(members.length(), members::getString)

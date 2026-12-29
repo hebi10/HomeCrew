@@ -18,6 +18,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.hebi.homecrew.MainActivity
+import com.hebi.homecrew.R
 import com.hebi.homecrew.data.local.HomeCrewDatabase
 import com.hebi.homecrew.data.local.HomeCrewRoomRepository
 import com.hebi.homecrew.data.local.RESTORE_REMINDER_RESET_KEY
@@ -137,7 +138,7 @@ internal object HomeCrewChoreReminders {
         )
         val notification = NotificationCompat.Builder(context, CHORE_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("HomeCrew · 예정된 집안일")
+            .setContentTitle("${context.getString(R.string.app_name)} · 예정된 집안일")
             .setContentText(name)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
