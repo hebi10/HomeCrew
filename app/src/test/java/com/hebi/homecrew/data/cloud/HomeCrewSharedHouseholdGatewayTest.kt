@@ -22,12 +22,13 @@ class HomeCrewSharedHouseholdGatewayTest {
         }
     }
 
-    @Test fun previewRequiresExplicitNonProductionProjectAndOptIn() {
+    @Test fun sharingRequiresExactHomeCrewApplicationAndEnabledResources() {
         val testProject = "demo-homecrew-shared-ci"
-        assertTrue(canUseSharedHouseholdPreview(true, testProject, testProject))
+        assertFalse(canUseSharedHouseholdPreview(true, testProject, testProject))
         assertFalse(canUseSharedHouseholdPreview(false, testProject, testProject))
         assertFalse(canUseSharedHouseholdPreview(true, testProject, ""))
-        assertFalse(canUseSharedHouseholdPreview(true, "homecrew-1b14b", "homecrew-1b14b"))
+        assertTrue(canUseSharedHouseholdPreview(true, "homecrew-1b14b", "homecrew-1b14b"))
+        assertFalse(canUseSharedHouseholdPreview(false, "homecrew-1b14b", "homecrew-1b14b"))
         assertFalse(canUseSharedHouseholdPreview(true, "homecrew-1b14b", testProject))
         assertFalse(canUseSharedHouseholdPreview(true, null, testProject))
     }

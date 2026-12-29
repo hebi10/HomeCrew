@@ -21,8 +21,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.hebi.homecrew.MainActivity
 import com.hebi.homecrew.data.cloud.*
+import com.hebi.homecrew.data.auth.GoogleSignIn
+import com.hebi.homecrew.data.auth.SharedDeletionState
 import com.hebi.homecrew.ui.screens.HomeCrewAccountDeletionReviewDialog
 import com.hebi.homecrew.ui.screens.HomeCrewSharedChorePreviewDialog
+import com.hebi.homecrew.ui.screens.HomeCrewSharedWorkspace
+import com.hebi.homecrew.ui.theme.ThemeMode
 import com.hebi.homecrew.ui.screens.HomeCrewSharedMemberManager
 import com.hebi.homecrew.ui.screens.HomeCrewStagedMigrationManager
 import com.hebi.homecrew.ui.screens.sharedChoreToday
@@ -44,7 +48,7 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
     @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(activityRule)
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
-    private enum class Page { OWNER, MEMBER, CHORES, STAGE, DELETION }
+    private enum class Page { OWNER, MEMBER, CHORES, STAGE, DELETION, BOARD }
     private val owner = RemoteHouseholdMember("qa-owner", true, "QA 소유자")
     private val member = RemoteHouseholdMember("qa-member", false, "QA 구성원")
     private val members = listOf(owner, member)
@@ -210,6 +214,19 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
         )
         val remote = ReadOnlyRemote(MutableStateFlow(snapshot), writes)
         val households = ReadOnlyHouseholds(remote, completion, migration, members, writes)
+        val readOnlySignIn = object : GoogleSignIn {
+            private fun reject(): Nothing {
+                writes.incrementAndGet()
+                error("Read-only test forbids account changes")
+            }
+            override fun observeSession(context: android.content.Context) = reject()
+            override suspend fun signIn(activity: android.app.Activity) = reject()
+            override suspend fun signOut(context: android.content.Context) = reject()
+            override suspend fun deleteAccount(activity: android.app.Activity) = reject()
+            override suspend fun requestSharedDeletion(activity: android.app.Activity, expectedUid: String) = reject()
+            override suspend fun sharedDeletionStatus(activity: android.app.Activity, expectedUid: String) =
+                SharedDeletionState.READY
+        }
         val page = mutableStateOf(Page.OWNER)
         fun show(next: Page) {
             compose.runOnIdle { page.value = next }
@@ -220,11 +237,15 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
                 HomeCrewTheme(darkTheme = false) {
                     key(page.value) {
                         when (page.value) {
+                            Page.BOARD -> HomeCrewSharedWorkspace(
+                                households, owner.uid, SharedHouseholdSummary(house, "QA 우리 집", 2, true),
+                                ThemeMode.LIGHT, onCycleTheme = {}, onManage = {}, onAccount = {}, onLocal = {}
+                            )
                             Page.OWNER -> HomeCrewSharedMemberManager(households, house, "QA 우리 집", owner.uid) {}
                             Page.MEMBER -> HomeCrewSharedMemberManager(households, house, "QA 우리 집", member.uid) {}
                             Page.CHORES -> HomeCrewSharedChorePreviewDialog(remote, completion, migration, house, "QA 우리 집", owner.uid) {}
                             Page.STAGE -> HomeCrewStagedMigrationManager(remote, migration, house, "QA 우리 집") {}
-                            Page.DELETION -> HomeCrewAccountDeletionReviewDialog(households) {}
+                            Page.DELETION -> HomeCrewAccountDeletionReviewDialog(households, readOnlySignIn, owner.uid) {}
                         }
                     }
                 }
@@ -286,13 +307,34 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
 
         show(Page.DELETION)
         find("소유 1개 · 참여 1개")
-        find("아직 삭제하지 않았습니다")
+        find("다른 구성원에게 집 소유권을 넘기고 승인이 끝난 뒤 다시 시도하세요.", scroll = true)
+        awaitAbsent("계정 삭제 요청")
         capture("P25-deletion-review-fake")
         households.preflightFails = true
         tap("서버 상태 다시 확인", scroll = true)
-        find("자료 범위를 확인하지 못했습니다. 계정 삭제는 차단됩니다.", scroll = true)
+        find("서버 정리 상태를 확인할 수 없어 앱에서 삭제할 수 없습니다. 웹에서 삭제를 요청할 수 있어요.", scroll = true)
+        awaitAbsent("계정 삭제 요청")
         awaitAbsent("계정 삭제")
         capture("P25-deletion-blocked-fake")
+        remote.snapshots.value = snapshot
+        show(Page.BOARD)
+        find("공동 집 · QA 우리 집")
+        find("QA 설거지", scroll = true)
+        tap("일정")
+        find("주")
+        tap("집안일")
+        find("집안일 검색")
+        tap("통계")
+        find("이번 달")
+        tap("홈")
+        remote.snapshots.value = snapshot.copy(chores = listOf(snapshot.chores.single().copy(name = "변경된 설거지")))
+        find("변경된 설거지", scroll = true)
+        remote.snapshots.value = snapshot.copy(mayBeStale = true)
+        find("연결이 끊겨 공동 집 기록을 숨겼어요.", substring = true)
+        awaitAbsent("변경된 설거지")
+        remote.snapshots.value = snapshot.copy(members = listOf(member.copy(isOwner = true)))
+        find("이 집을 열 수 없어요.", substring = true)
+        awaitAbsent("QA 설거지")
         assertEquals("No destructive or remote write call may occur", 0, writes.get())
     }
 }

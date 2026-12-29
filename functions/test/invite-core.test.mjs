@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createInviteCode, normalizeInviteCode, inviteDigest, rateLimitNext,
+  inviteIsCurrent, inviteDecision, createInviteCode, normalizeInviteCode, inviteDigest, rateLimitNext,
   requireHouseholdId, INVITE_TTL_MS, MAX_HOUSEHOLD_MEMBERS,
   requireAvailableMemberSlot, requireRemovableMemberCount,
 } from '../invite-core.js';
@@ -45,5 +45,34 @@ test('household capacity cannot become zero, negative or exceed eight', () => {
   for (let count = 2; count <= 8; count++) assert.equal(requireRemovableMemberCount(count), count);
   for (const invalid of [0, 1, 9, -1, null]) {
     assert.throws(() => requireRemovableMemberCount(invalid));
+  }
+});
+
+test('invitations bind to an owner epoch and expire even if approval was already requested', () => {
+  const home = { ownerUid: 'owner', ownershipRevision: 2 };
+  const invite = { createdBy: 'owner', ownershipRevision: 2, expiresAt: { toMillis: () => 501 } };
+  assert.equal(inviteIsCurrent(invite, home, 500), true);
+  assert.equal(inviteIsCurrent(invite, home, 501), false);
+  assert.equal(inviteIsCurrent(invite, { ...home, ownerUid: 'other' }, 500), false);
+  assert.equal(inviteIsCurrent(invite, { ...home, ownershipRevision: 4 }, 500), false);
+  assert.equal(inviteIsCurrent({ ...invite, expiresAt: null }, home, 500), false);
+});
+
+test('only the owner can approve the exact nickname shown and only the requester can cancel', () => {
+  const invite = { status: 'pending', createdBy: 'owner', acceptedBy: 'actor', displayName: '단짝' };
+  assert.equal(inviteDecision(invite, 'owner', 'APPROVE', '단짝'), 'used');
+  assert.equal(inviteDecision(invite, 'owner', 'REJECT', '단짝'), 'rejected');
+  assert.equal(inviteDecision(invite, 'owner', 'REVOKE', '단짝'), 'revoked');
+  assert.equal(inviteDecision(invite, 'actor', 'CANCEL'), 'cancelled');
+  assert.equal(inviteDecision({ ...invite, status: 'active' }, 'owner', 'REVOKE'), 'revoked');
+  for (const user of ['actor', 'other']) {
+    for (const action of ['APPROVE', 'REJECT', 'REVOKE']) {
+      assert.throws(() => inviteDecision(invite, user, action, '단짝'));
+    }
+  }
+  assert.throws(() => inviteDecision(invite, 'owner', 'CANCEL'));
+  assert.throws(() => inviteDecision(invite, 'owner', 'APPROVE', '다른 사람'));
+  for (const status of ['active', 'used', 'rejected', 'revoked', 'cancelled']) {
+    assert.throws(() => inviteDecision({ ...invite, status }, 'owner', 'APPROVE', '단짝'));
   }
 });

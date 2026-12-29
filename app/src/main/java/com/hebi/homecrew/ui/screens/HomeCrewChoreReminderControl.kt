@@ -58,7 +58,7 @@ internal fun ChoreReminderControl(definition: ChoreDefinition) {
             )
         }
         Text(
-            if (denied) "Android 설정에서 HomeCrew 알림을 허용해 주세요."
+            if (denied) "Android 설정에서 앱 알림을 허용해 주세요."
             else "이 기기에서 예정 시각 이후 2시간 안에 남은 일만 한 번 알려드립니다. 절전 설정에 따라 알림이 늦거나 생략될 수 있습니다.",
             color = if (denied) palette.warning else palette.muted, style = MaterialTheme.typography.bodySmall
         )

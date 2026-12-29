@@ -41,16 +41,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun rememberSharedSpaceAction(): (() -> Unit)? {
-    val context = LocalActivity.current?.applicationContext ?: return null
-    if (!context.resources.getBoolean(R.bool.homecrew_shared_households_preview)) return null
-    val provider = homeCrewGoogleSignIn ?: return null
-    val session by remember(context, provider) { provider.observeSession(context) }
-        .collectAsState(initial = HomeCrewAuthSession.Restoring)
-    val uid = (session as? HomeCrewAuthSession.SignedIn)?.user?.uid ?: return null
-    val gateway = remember(context, uid) { homeCrewSharedHouseholdGateway(context, uid) } ?: return null
-    var opened by remember(uid) { mutableStateOf(false) }
-    if (opened) key(uid) { HomeCrewSharedHouseholdsDialog(gateway, uid) { opened = false } }
-    return { opened = true }
+    val launch = LocalSharedSpaceLauncher.current ?: return null
+    return { launch("list") }
 }
 
 @Composable
@@ -72,7 +64,7 @@ internal fun HomeCrewGoogleAccountSetting(signIn: GoogleSignIn, onBusyChanged: (
     val sharedGateway = remember(context, accountUid) {
         accountUid?.let { homeCrewSharedHouseholdGateway(context, it) }
     }
-    var showSharedHouseholds by remember(accountUid) { mutableStateOf(false) }
+    val openSpace = rememberSharedSpaceAction()
     var showDeletionReview by remember(accountUid) { mutableStateOf(false) }
     val cloudPreviewConfigured = context.resources.getBoolean(R.bool.homecrew_shared_households_preview)
 
@@ -128,13 +120,8 @@ internal fun HomeCrewGoogleAccountSetting(signIn: GoogleSignIn, onBusyChanged: (
         onOpenDeletionWeb = {
             webError = !openHomeCrewWebPage(activity, HOMECREW_DELETE_ACCOUNT_URL)
         },
-        onOpenSharedHouseholds = if (sharedGateway != null) ({ showSharedHouseholds = true }) else null
+        onOpenSharedHouseholds = if (sharedGateway != null) openSpace else null
     )
-    if (showSharedHouseholds && sharedGateway != null && accountUid != null && uiState.accountActionsEnabled) {
-        key(accountUid) {
-            HomeCrewSharedHouseholdsDialog(sharedGateway, accountUid) { showSharedHouseholds = false }
-        }
-    }
     if (webError) {
         Text(
             "브라우저에서 계정 삭제 안내를 열 수 없습니다.",
@@ -145,7 +132,7 @@ internal fun HomeCrewGoogleAccountSetting(signIn: GoogleSignIn, onBusyChanged: (
 
     if (showDeletionReview && accountUid != null && uiState.accountActionsEnabled) {
         key(accountUid) {
-            HomeCrewAccountDeletionReviewDialog(sharedGateway) { showDeletionReview = false }
+            HomeCrewAccountDeletionReviewDialog(sharedGateway, signIn, accountUid) { showDeletionReview = false }
         }
     }
 
@@ -221,7 +208,7 @@ internal fun HomeCrewAccountContent(
                 modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)
             ) { Text("친구·가족과 함께하기") }
             Text(
-                "테스트 중인 기능입니다. 친구를 초대하거나 초대 코드로 참여하세요.",
+                "공동 집에서만 기록을 공유해요. 초대 코드로 신청하면 소유자가 승인해요.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.muted
             )

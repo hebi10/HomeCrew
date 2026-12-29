@@ -123,14 +123,17 @@ fun HomeCrewScheduleScreen(
     members: List<String>,
     onToggle: (String) -> Unit,
     onDetails: (DemoChore) -> Unit,
-    onAddForDate: (LocalDate, String?) -> Unit
+    onAddForDate: (LocalDate, String?) -> Unit,
+    initialDate: LocalDate = today,
+    onDateViewed: (LocalDate) -> Unit = {}
 ) {
     val palette = LocalHomeCrewColors.current
-    var selectedEpoch by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
+    var selectedEpoch by rememberSaveable { mutableLongStateOf(initialDate.toEpochDay()) }
     var mode by rememberSaveable { mutableStateOf(CalendarMode.WEEK) }
     var requestedMember by rememberSaveable { mutableStateOf(ALL_SCHEDULE_MEMBERS) }
     val selectedMember = requestedMember.takeIf { it in members } ?: ALL_SCHEDULE_MEMBERS
     val selected = LocalDate.ofEpochDay(selectedEpoch)
+    androidx.compose.runtime.LaunchedEffect(selected) { onDateViewed(selected) }
     val visibleChores = scheduleChoresForMember(chores, selectedMember)
     val summaries = scheduleDaySummaries(visibleChores)
     val selectedChores = tasksForDay(visibleChores, selected)

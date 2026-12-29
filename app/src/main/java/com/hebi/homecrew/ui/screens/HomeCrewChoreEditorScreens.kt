@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
@@ -385,7 +387,7 @@ fun HomeCrewChoreFormScreen(
                     }
                 }
                 Text(
-                    "미리보기는 현재 기기의 향후 62일 회차 생성 범위를 기준으로 합니다.",
+                    if (LocalInSharedHome.current) "다음 62일의 예상 일정입니다. 실제 배정은 저장할 때 다시 확인해요." else "미리보기는 현재 기기의 향후 62일 회차 생성 범위를 기준으로 합니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.muted
                 )
@@ -441,38 +443,41 @@ fun HomeCrewRepeatScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                         options.forEach { option ->
                             val active = frequency == option
-                            Row(
-                                modifier = Modifier.weight(1f)
-                                    .heightIn(min = HomeCrewDimensions.buttonHeight)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .background(if (active) palette.ink else palette.surface)
-                                    .selectable(
+                            // Recreate the changed radio nodes so Android 16 cannot keep the
+                            // previous accessibility label while the weekday picker is visible.
+                            key(option, active) {
+                                Row(
+                                    modifier = Modifier.weight(1f)
+                                        .heightIn(min = HomeCrewDimensions.buttonHeight)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .background(if (active) palette.ink else palette.surface)
+                                        .selectable(
+                                            selected = active,
+                                            onClick = { selectRepeatMode(option) },
+                                            role = Role.RadioButton
+                                        )
+                                        .clearAndSetSemantics {
+                                            selected = active
+                                            contentDescription = if (active) "선택됨: 반복 방식 ${option.label}"
+                                            else "반복 방식: ${option.label}"
+                                        }
+                                        .padding(HomeCrewDimensions.space8),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
+                                ) {
+                                    RadioButton(
                                         selected = active,
-                                        onClick = { selectRepeatMode(option) },
-                                        role = Role.RadioButton
+                                        onClick = null,
+                                        colors = RadioButtonDefaults.colors(
+                                            selectedColor = palette.surface,
+                                            unselectedColor = palette.muted
+                                        )
                                     )
-                                    // Keep the label and checked state on the clickable radio node.
-                                    // Android 16 can cache a separate synthetic label after selection.
-                                    .clearAndSetSemantics {
-                                        contentDescription = if (active) "선택됨: 반복 방식 ${option.label}"
-                                        else "반복 방식: ${option.label}"
-                                    }
-                                    .padding(HomeCrewDimensions.space8),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
-                            ) {
-                                RadioButton(
-                                    selected = active,
-                                    onClick = null,
-                                    colors = RadioButtonDefaults.colors(
-                                        selectedColor = palette.surface,
-                                        unselectedColor = palette.muted
+                                    Text(
+                                        option.label, style = MaterialTheme.typography.bodyLarge,
+                                        color = if (active) palette.surface else palette.ink
                                     )
-                                )
-                                Text(
-                                    option.label, style = MaterialTheme.typography.bodyLarge,
-                                    color = if (active) palette.surface else palette.ink
-                                )
+                                }
                             }
                         }
                     }
@@ -724,7 +729,7 @@ fun HomeCrewAssignmentScreen(
         }
         if (choice == ChoreAssignmentMode.BALANCED) {
             Text(
-                "업무량은 이 기기에 저장된 집안일의 예상 점수로 계산합니다.",
+                if (LocalInSharedHome.current) "공동 집에 배정된 주간 점수로 계산해요. 순번과 균형은 저장할 때 확정돼요." else "업무량은 이 기기에 저장된 집안일의 예상 점수로 계산합니다.",
                 color = palette.muted, style = MaterialTheme.typography.bodySmall
             )
         }

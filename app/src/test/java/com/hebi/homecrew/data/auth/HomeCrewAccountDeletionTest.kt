@@ -91,4 +91,36 @@ class HomeCrewAccountDeletionTest {
         assertTrue(failure.isFailure)
         assertEquals(0, attempts)
     }
+
+    @Test
+    fun sharedDeletionAlwaysReauthenticatesAndWaitsForServerCompletion() = runBlocking {
+        val events = mutableListOf<String>()
+        val status = verifySharedAccountDeletion(
+            sameAccount = { true },
+            reauthenticate = { events.add("google") },
+            submit = { events.add("server"); SharedDeletionState.AUTH_PENDING }
+        )
+        assertEquals(listOf("google", "server"), events)
+        assertEquals(SharedDeletionState.AUTH_PENDING, status)
+    }
+
+    @Test
+    fun sharedDeletionCancellationOrSwitchNeverSubmits() = runBlocking {
+        var submissions = 0
+        for (reason in listOf("cancel", "switch", "already-switched")) {
+            var active = reason != "already-switched"
+            val result = runCatching {
+                verifySharedAccountDeletion(
+                    sameAccount = { active },
+                    reauthenticate = {
+                        if (reason == "cancel") error("cancelled")
+                        active = false
+                    },
+                    submit = { submissions++; SharedDeletionState.COMPLETE }
+                )
+            }
+            assertTrue(result.isFailure)
+        }
+        assertEquals(0, submissions)
+    }
 }

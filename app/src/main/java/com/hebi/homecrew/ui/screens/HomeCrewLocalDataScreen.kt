@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
+import com.hebi.homecrew.R
 import com.hebi.homecrew.data.local.HomeCrewLocalBackup
 import com.hebi.homecrew.reminder.HomeCrewChoreReminders
 import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
@@ -224,7 +225,10 @@ fun HomeCrewLocalDataScreen(
                         HomeCrewPrimaryButton(
                             text = "백업 파일 저장",
                             enabled = !busy,
-                            onClick = { exportLauncher.launch("HomeCrew-" + LocalDate.now() + ".json") },
+                            onClick = {
+                                val appName = context.getString(R.string.app_name)
+                                exportLauncher.launch("$appName-${LocalDate.now()}.json")
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (exporting) message?.let { BackupNotice(it, failed) }

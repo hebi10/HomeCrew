@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { ownershipRevision } from './membership-core.js';
 
 export const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 export const RATE_WINDOW_MS = 15 * 60 * 1000;
@@ -51,4 +52,28 @@ export function requireRemovableMemberCount(value) {
     throw new Error('invalid-member-count');
   }
   return value;
+}
+
+export function inviteIsCurrent(invite, home, now) {
+  return !!home && !!invite && home.ownerUid === invite.createdBy &&
+    ownershipRevision(home) === invite.ownershipRevision &&
+    typeof invite.expiresAt?.toMillis === 'function' && invite.expiresAt.toMillis() > now;
+}
+
+// This transition table is used only after validating the household and owner epoch.
+// A request never changes applicants, even if the first one cancels.
+export function inviteDecision(invite, actor, action, expectedDisplayName) {
+  const owner = invite.createdBy === actor;
+  if (invite.status === 'active' && owner && action === 'REVOKE' && expectedDisplayName == null) {
+    return 'revoked';
+  }
+  if (invite.status !== 'pending') throw new Error('invalid-invite-state');
+  if (action === 'CANCEL' && invite.acceptedBy === actor) return 'cancelled';
+  if (!owner || !invite.displayName || invite.displayName !== expectedDisplayName) {
+    throw new Error('unconfirmed-request');
+  }
+  if (action === 'APPROVE') return 'used';
+  if (action === 'REJECT') return 'rejected';
+  if (action === 'REVOKE') return 'revoked';
+  throw new Error('invalid-invite-action');
 }

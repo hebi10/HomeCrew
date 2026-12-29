@@ -21,6 +21,7 @@ internal fun homeCrewSharedHouseholdGateway(
             app.options.projectId,
             context.getString(R.string.homecrew_shared_households_preview_project)
         )) return null
+    HomeCrewIntegrity.install(app)
     val auth = FirebaseAuth.getInstance(app)
     if (auth.currentUser?.uid != accountUid) return null
     return FirebaseSharedHouseholdGateway(
@@ -58,7 +59,7 @@ private class FirebaseSharedHouseholdGateway(
 
     private suspend fun memberCall(name: String, payload: Map<String, Any>): Map<*, *> {
         verifySession()
-        val result = functions.getHttpsCallable(name).call(payload).await().data as? Map<*, *>
+        val result = functions.sharedCall(name, payload) as? Map<*, *>
             ?: error("Invalid membership response")
         verifySession()
         return result
@@ -96,8 +97,12 @@ private class FirebaseSharedHouseholdGateway(
             RemoteHouseholdMember(item["uid"] as String, item["isOwner"] as Boolean, name)
         }
         check(members.any { it.uid == uid })
+        val transfer = (result["transfer"] as? Map<*, *>)?.let { item ->
+            SharedTransfer(item["memberUid"] as String, item["transferId"] as String,
+                (item["expiresAtMs"] as Number).toLong())
+        }
         return SharedHouseholdRoster(members.sortedWith(compareBy({ !it.isOwner }, { it.uid })),
-            result["rosterDigest"] as String, result["transferBlocked"] as Boolean)
+            result["rosterDigest"] as String, result["transferBlocked"] as Boolean, transfer)
     }
 
     override suspend fun renameMember(householdId: String, memberUid: String, displayName: String, expectedRosterDigest: String) {
@@ -138,12 +143,19 @@ private class FirebaseSharedHouseholdGateway(
 
     override suspend fun create(request: SharedHouseholdCreateRequest): String {
         verifySession()
-        val response = functions.getHttpsCallable("createSharedHousehold").call(
-            mapOf("name" to request.name, "requestId" to request.requestId)
-        ).await().data as? Map<*, *> ?: error("Invalid creation response")
+        val payload = mutableMapOf("name" to request.name, "requestId" to request.requestId)
+        request.displayName?.let { payload["displayName"] = it }
+        val response = memberCall("createSharedHousehold", payload)
         verifySession()
         return (response["householdId"] as? String)?.also(::requireValidCloudId)
             ?: error("Missing household")
+    }
+
+    override suspend fun renameHousehold(householdId: String, expectedName: String, name: String) {
+        requireValidCloudId(householdId)
+        val response = memberCall("renameSharedHousehold", mapOf("householdId" to householdId,
+            "expectedName" to expectedName, "name" to normalizeCloudHouseholdName(name)))
+        check(response["householdId"] == householdId)
     }
 
     override suspend fun invite(householdId: String): HomeCrewCloudInvite {
@@ -154,10 +166,29 @@ private class FirebaseSharedHouseholdGateway(
         return result
     }
 
-    override suspend fun join(code: String): String {
+    private suspend fun <T> withInviteSession(block: suspend () -> T): T {
         verifySession()
-        val result = invites.accept(normalizeHomeCrewInviteCode(code))
+        val result = block()
         verifySession()
         return result
+    }
+
+    override suspend fun previewInvite(code: String) = withInviteSession { invites.preview(code) }
+    override suspend fun requestJoin(code: String, displayName: String, expectedName: String) =
+        withInviteSession { invites.request(code, displayName, expectedName) }
+    override suspend fun invitations(householdId: String?) = withInviteSession { invites.list(householdId) }
+    override suspend fun resolveInvite(ticket: SharedInviteTicket, action: SharedInviteAction) =
+        withInviteSession { invites.resolve(ticket, action) }
+
+    override suspend fun respondToTransfer(
+        householdId: String, transfer: SharedTransfer, action: SharedTransferAction, expectedRosterDigest: String
+    ) {
+        requireValidCloudId(householdId)
+        require(expectedRosterDigest.matches(Regex("[a-f0-9]{64}")))
+        val result = memberCall("changeHouseholdMembership", mapOf(
+            "householdId" to householdId, "memberUid" to transfer.memberUid,
+            "transferId" to transfer.transferId, "action" to action.name, "expectedRosterDigest" to expectedRosterDigest
+        ))
+        check(result["changed"] == true && result["action"] == action.name)
     }
 }

@@ -25,6 +25,10 @@ internal interface GoogleSignIn {
     suspend fun signIn(activity: Activity): GoogleSignInResult
     suspend fun signOut(context: Context): HomeCrewAccountActionResult
     suspend fun deleteAccount(activity: Activity): HomeCrewAccountActionResult
+    suspend fun sharedDeletionStatus(activity: Activity, expectedUid: String): SharedDeletionState =
+        SharedDeletionState.UNAVAILABLE
+    suspend fun requestSharedDeletion(activity: Activity, expectedUid: String): HomeCrewAccountActionResult =
+        HomeCrewAccountActionResult.CLOUD_CLEANUP_REQUIRED
 }
 
 internal enum class GoogleSignInResult {

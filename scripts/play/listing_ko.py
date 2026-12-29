@@ -11,14 +11,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from publisher import HttpTransport, Publisher, ReleaseError, PACKAGE
 
 LOCALE = "ko-KR"
+EXPECTED_TITLE = "고루살림 - 집안일 분담과 일정"
 DEFAULT = Path(__file__).resolve().parents[2] / "docs/play-store/listing-ko.json"
 LIMITS = {"title": 30, "shortDescription": 80, "fullDescription": 4000, "releaseNotes": 500}
 
 
 def load_listing(path=DEFAULT):
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    if not isinstance(data, dict) or data.get("language") != LOCALE or data.get("title") != "HomeCrew":
-        raise ValueError("Expected HomeCrew ko-KR listing")
+    if not isinstance(data, dict) or data.get("language") != LOCALE or data.get("title") != EXPECTED_TITLE:
+        raise ValueError(f"Expected {LOCALE} listing titled {EXPECTED_TITLE}")
     for field, maximum in LIMITS.items():
         value = data.get(field)
         if not isinstance(value, str) or not value.strip() or len(value) > maximum:
@@ -75,10 +76,15 @@ def run(mode, path=DEFAULT, token=None):
         result["currentShortDescription"] = current.get("shortDescription")
         result["matchesRequestedText"] = text_matches(current, target)
         result["preserveTitle"] = current.get("title")
+        result["matchesRequestedTitle"] = current.get("title") == target["title"]
+        result["titleChangeRequiresSeparateApproval"] = not result["matchesRequestedTitle"]
         result["preserveVideo"] = bool(current.get("video"))
         if mode == "check":
             result["status"] = "read_only_listing_verified"
             return result
+        # The existing workflow authorizes descriptions only, never a title change.
+        if not result["matchesRequestedTitle"]:
+            raise ReleaseError("Korean Play title differs: a title change needs separate approval")
         if text_matches(current, target):
             result["status"] = "already_matches_no_commit"
             return result

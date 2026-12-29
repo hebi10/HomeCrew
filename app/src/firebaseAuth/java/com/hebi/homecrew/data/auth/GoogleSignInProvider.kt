@@ -16,12 +16,17 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.FirebaseApp
+import com.hebi.homecrew.data.cloud.sharedCall
+import com.hebi.homecrew.data.cloud.HomeCrewIntegrity
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.hebi.homecrew.data.cloud.canUseSharedHouseholdPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -169,6 +174,85 @@ private object FirebaseGoogleSignIn : GoogleSignIn {
         }
     }
 
+    private fun previewFunctions(activity: Activity, expectedUid: String): FirebaseFunctions? {
+        val app = FirebaseApp.getApps(activity).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+            ?: return null
+        if (!canUseSharedHouseholdPreview(
+                activity.resources.getBoolean(com.hebi.homecrew.R.bool.homecrew_shared_households_preview),
+                app.options.projectId,
+                activity.getString(com.hebi.homecrew.R.string.homecrew_shared_households_preview_project)
+            ) || FirebaseAuth.getInstance(app).currentUser?.uid != expectedUid) return null
+        return FirebaseFunctions.getInstance(app, "asia-northeast3")
+    }
+
+    private suspend fun deletionCall(
+        functions: FirebaseFunctions,
+        name: String,
+        data: Map<String, String>
+    ): SharedDeletionState {
+        val response = functions.sharedCall(name, data) as? Map<*, *>
+        return when (response?.get("state")) {
+            "READY" -> SharedDeletionState.READY
+            "AUTH_PENDING" -> SharedDeletionState.AUTH_PENDING
+            "COMPLETE" -> SharedDeletionState.COMPLETE
+            else -> SharedDeletionState.UNAVAILABLE
+        }
+    }
+
+    override suspend fun sharedDeletionStatus(activity: Activity, expectedUid: String): SharedDeletionState {
+        val functions = previewFunctions(activity, expectedUid) ?: return SharedDeletionState.UNAVAILABLE
+        val state = try {
+            deletionCall(functions, "getAccountDeletionStatus", mapOf("expectedUid" to expectedUid))
+        } catch (_: FirebaseFunctionsException) {
+            SharedDeletionState.UNAVAILABLE
+        }
+        check(firebaseAuth(activity)?.currentUser?.uid == expectedUid)
+        return state
+    }
+
+    override suspend fun requestSharedDeletion(
+        activity: Activity,
+        expectedUid: String
+    ): HomeCrewAccountActionResult {
+        if (!operationLock.tryLock()) return HomeCrewAccountActionResult.IN_PROGRESS
+        try {
+            val functions = previewFunctions(activity, expectedUid)
+                ?: return HomeCrewAccountActionResult.CLOUD_CLEANUP_REQUIRED
+            val auth = firebaseAuth(activity) ?: return HomeCrewAccountActionResult.CONFIGURATION_ERROR
+            val user = auth.currentUser ?: return HomeCrewAccountActionResult.NOT_SIGNED_IN
+            val client = findWebClientId(activity) ?: return HomeCrewAccountActionResult.CONFIGURATION_ERROR
+            val result = verifySharedAccountDeletion(
+                sameAccount = { user.uid == expectedUid && auth.currentUser?.uid == expectedUid },
+                reauthenticate = {
+                    val credential = CredentialManager.create(activity)
+                        .getCredential(activity, googleRequest(client)).credential
+                    val token = googleIdToken(credential) ?: error("Missing Google credential")
+                    check(auth.currentUser?.uid == expectedUid)
+                    user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+                    check(auth.currentUser?.uid == expectedUid)
+                    user.getIdToken(true).await()
+                },
+                submit = {
+                    deletionCall(functions, "requestAccountDeletion", mapOf(
+                        "expectedUid" to expectedUid, "confirmation" to "DELETE_MY_ACCOUNT"
+                    ))
+                }
+            )
+            if (result != SharedDeletionState.COMPLETE) return HomeCrewAccountActionResult.CLOUD_CLEANUP_REQUIRED
+            auth.signOut()
+            return if (clearCredentialState(activity)) HomeCrewAccountActionResult.DELETED
+            else HomeCrewAccountActionResult.DELETED_CREDENTIAL_WARNING
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: FirebaseFunctionsException) {
+            return HomeCrewAccountActionResult.CLOUD_CLEANUP_REQUIRED
+        } catch (error: Exception) {
+            return accountError(error)
+        } finally {
+            operationLock.unlock()
+        }
+    }
+
     private suspend fun clearCredentialState(context: Context): Boolean = try {
         withContext(NonCancellable) {
             CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
@@ -199,7 +283,7 @@ private object FirebaseGoogleSignIn : GoogleSignIn {
     private fun firebaseAuth(context: Context): FirebaseAuth? =
         FirebaseApp.getApps(context)
             .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
-            ?.let { FirebaseAuth.getInstance(it) }
+            ?.let { HomeCrewIntegrity.install(it); FirebaseAuth.getInstance(it) }
 
     // The Google Services plugin omits this resource if the local JSON lacks a web OAuth client.
     @SuppressLint("DiscouragedApi")

@@ -26,7 +26,9 @@ function home(name = '우리 집', ownerUid = 'alice') {
   };
 }
 async function createAliceHouse() {
-  await assertSucceeds(setDoc(doc(db('alice'), 'households/house-one'), home()));
+  await environment.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), 'households/house-one'), home());
+  });
 }
 async function addServerMember(uid) {
   await environment.withSecurityRulesDisabled(async (admin) => {
@@ -42,14 +44,27 @@ test('unauthenticated users cannot create or read any household', async () => {
   await assertFails(getDoc(doc(db(), 'households/house-one')));
 });
 
-test('creator can read and rename their own house', async () => {
+test('server creates homes and renames them, owner can read', async () => {
   await createAliceHouse();
   await assertSucceeds(getDoc(doc(db('alice'), 'households/house-one')));
-  await assertSucceeds(updateDoc(doc(db('alice'), 'households/house-one'), {
+  await assertFails(setDoc(doc(db('alice'), 'households/house-two'), home()));
+  await assertFails(updateDoc(doc(db('alice'), 'households/house-one'), {
     name: '우리 가족', updatedAt: serverTimestamp(),
   }));
   const result = await getDoc(doc(db('alice'), 'households/house-one'));
-  if (result.data()?.name !== '우리 가족') throw new Error('household rename failed');
+  if (result.data()?.name !== '우리 집') throw new Error('client renamed a household');
+});
+
+test('locked accounts cannot read a home or change the deletion lock', async () => {
+  await createAliceHouse();
+  const path = 'accountDeletionRequests/alice';
+  await environment.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), path), { status: 'PENDING' });
+  });
+  await assertFails(getDoc(doc(db('alice'), 'households/house-one')));
+  await assertFails(getDoc(doc(db('alice'), path)));
+  await assertFails(deleteDoc(doc(db('alice'), path)));
+  await assertFails(setDoc(doc(db('alice'), path), { status: 'ACTIVE' }));
 });
 
 test('client cannot forge ownership or transfer owner to another account', async () => {

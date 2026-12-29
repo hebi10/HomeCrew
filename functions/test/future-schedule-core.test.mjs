@@ -36,3 +36,23 @@ test('balanced rule never invents reassignment or restoration', () => {
   assert.equal(plan.restored, 0);
   assert.equal(plan.balancedDeferred, 2);
 });
+
+test('ending a schedule only cancels untouched future rows', () => {
+  const plan = planFutureSchedule(null, [
+    row(-1), row(0), row(1), row(2, { skippedAt: 1 }), row(3, { completed: true }),
+    row(4, { scheduleCancelledAt: 1 }), row(5, { revision: 2 }), row(63),
+  ], today);
+  assert.deepEqual(plan.changes.map(c => [c.date - today, c.type]), [[1, 'CANCEL']]);
+  assert.equal(plan.protectedCount, 3);
+});
+
+test('weight edits preserve today, completed, skipped, manually changed and cancelled work', () => {
+  const plan = planFutureSchedule(schedule, [
+    row(0), row(1), row(2, { workloadPoints: 2 }), row(4, { completed: true }),
+    row(6, { skippedAt: 123 }), row(8, { revision: 4 }), row(10, { workloadPoints: 4 }),
+    row(12, { workloadPoints: 2, scheduleCancelledAt: 123 }),
+  ], today, 4);
+  assert.deepEqual(plan.weights.map(w => [w.date - today, w.workloadPoints]), [[2, 4], [12, 4]]);
+  assert.notEqual(futureScheduleDigest({ today }, plan),
+    futureScheduleDigest({ today }, { ...plan, weights: [] }));
+});

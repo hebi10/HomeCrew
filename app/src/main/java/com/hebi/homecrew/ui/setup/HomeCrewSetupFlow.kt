@@ -105,7 +105,7 @@ internal fun HomeCrewSetupFlow(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (invalid: IllegalArgumentException) {
-                error = invalid.message ?: "올바른 HomeCrew 백업 파일을 선택해 주세요."
+                error = invalid.message ?: "고루살림 또는 기존 HomeCrew 백업 파일을 선택해 주세요."
             } catch (_: Exception) {
                 error = "백업 파일을 열지 못했습니다. 다시 선택해 주세요."
             } finally {
@@ -242,10 +242,28 @@ internal fun HomeCrewSetupFlow(
                         horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
                     ) {
                         Icon(Icons.Outlined.Home, contentDescription = null, modifier = Modifier.size(36.dp))
-                        Text("HomeCrew", style = MaterialTheme.typography.headlineMedium)
+                        Text(androidx.compose.ui.res.stringResource(com.hebi.homecrew.R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+                    }
+                    val shared = com.hebi.homecrew.ui.screens.LocalSharedSpaceLauncher.current
+                    shared?.let { open ->
+                        SetupTitle(
+                            title = "각자 휴대폰으로 함께하기",
+                            subtitle = "Google 계정으로 참여해요. 이 기기의 기록은 자동으로 공유되지 않아요."
+                        )
+                        HomeCrewSecondaryButton(
+                            text = "함께 쓰는 집 만들기", onClick = { open("create") },
+                            enabled = workingMessage == null, modifier = Modifier.fillMaxWidth()
+                        )
+                        HomeCrewSecondaryButton(
+                            text = "초대 코드로 참여", onClick = { open("join") },
+                            enabled = workingMessage == null, modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(onClick = { open("list") }, enabled = workingMessage == null) {
+                            Text("이미 참여한 집 열기")
+                        }
                     }
                     SetupTitle(
-                        title = "함께 관리하는 우리 집",
+                        title = if (shared == null) "함께 관리하는 우리 집" else "이 기기에서만 사용하기",
                         subtitle = "한 기기에서 오늘 할 일과 구성원별 분담을 관리합니다."
                     )
                     BorderedSection {

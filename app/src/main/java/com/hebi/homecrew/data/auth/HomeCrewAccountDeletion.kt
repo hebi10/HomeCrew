@@ -21,3 +21,19 @@ internal suspend fun deleteWithRecentLoginFallback(
         delete()
     }
 }
+
+internal enum class SharedDeletionState { UNAVAILABLE, READY, AUTH_PENDING, COMPLETE }
+
+internal suspend fun verifySharedAccountDeletion(
+    sameAccount: () -> Boolean,
+    reauthenticate: suspend () -> Unit,
+    submit: suspend () -> SharedDeletionState
+): SharedDeletionState {
+    check(sameAccount())
+    reauthenticate()
+    check(sameAccount())
+    val result = submit()
+    check(sameAccount())
+    check(result == SharedDeletionState.AUTH_PENDING || result == SharedDeletionState.COMPLETE)
+    return result
+}
