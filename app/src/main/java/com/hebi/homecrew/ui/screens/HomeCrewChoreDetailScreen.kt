@@ -44,6 +44,7 @@ import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
 import com.hebi.homecrew.ui.components.HomeCrewStatusChip
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
+import com.hebi.homecrew.ui.theme.homeCrewFormWidth
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import java.time.LocalDate
@@ -114,6 +115,14 @@ fun HomeCrewChoreDetailScreen(
         scope.launch { listState.scrollToItem(0) }
     }
 
+    val history: @Composable () -> Unit = {
+        OccurrenceSection(
+            "최근 완료 기록", finished, today, selected?.id, ::selectOccurrence,
+            emptyMessage = "완료 기록이 없습니다.",
+            hint = "완료 기록을 선택하면 해당 회차로 이동하여 완료를 취소할 수 있습니다."
+        )
+    }
+
     val actions: @Composable () -> Unit = {
         if (selected != null) {
             OccurrenceActions(selected, onToggle) {
@@ -132,7 +141,7 @@ fun HomeCrewChoreDetailScreen(
         color = palette.background,
         contentColor = palette.ink
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).homeCrewFormWidth()) {
             // Keep the actions in the scrollable content on short displays and in split screen.
             val pinActions = maxHeight >= (400 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
             Column(Modifier.fillMaxSize()) {
@@ -148,7 +157,7 @@ fun HomeCrewChoreDetailScreen(
                     item {
                         ScreenHeader(
                             title = definition.name,
-                            subtitle = "${definition.category} · 업무량 ${definition.points}점",
+                            subtitle = detailSubtitle(definition, selected),
                             onBack = onBack
                         )
                     }
@@ -233,6 +242,7 @@ fun HomeCrewChoreDetailScreen(
                             }
                         }
                     }
+                    if (selected?.completed == true) item { history() }
                     item {
                         OccurrenceSection(
                             "가까운 예정 회차", upcoming, today, selected?.id, ::selectOccurrence,
@@ -244,17 +254,12 @@ fun HomeCrewChoreDetailScreen(
                             OccurrenceSection("지난 미완료 회차", missed, today, selected?.id, ::selectOccurrence)
                         }
                     }
-                    item {
-                        OccurrenceSection(
-                            "최근 완료 기록", finished, today, selected?.id, ::selectOccurrence,
-                            emptyMessage = "완료 기록이 없습니다.",
-                            hint = "완료 기록을 선택하면 해당 회차로 이동하여 완료를 취소할 수 있습니다."
-                        )
-                    }
+                    if (selected?.completed != true) item { history() }
                     item {
                         BorderedSection {
                             Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
                                 SectionHeading("집안일 규칙")
+                                Text("현재 규칙 업무량: ${definition.points}점", style = MaterialTheme.typography.bodyMedium)
                                 Text("반복: ${definition.repeat}", style = MaterialTheme.typography.bodyMedium)
                                 Text(
                                     "담당 방식: ${definition.assignment?.mode?.label ?: "고정 담당"}",

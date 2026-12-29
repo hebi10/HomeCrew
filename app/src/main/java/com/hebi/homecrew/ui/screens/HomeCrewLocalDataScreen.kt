@@ -1,5 +1,6 @@
 package com.hebi.homecrew.ui.screens
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,16 +33,68 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import com.hebi.homecrew.data.local.HomeCrewLocalBackup
+import com.hebi.homecrew.reminder.HomeCrewChoreReminders
 import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
+import com.hebi.homecrew.ui.theme.homeCrewFormWidth
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+// Only confirmed restores outlive the screen. Never put backup contents in saved instance state.
+internal class LocalRestoreStatus {
+    var running by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+
+    fun dismiss() {
+        if (!running) message = null
+    }
+
+    fun start(model: DemoChoreViewModel, context: Context, data: String) {
+        if (running) return
+        val app = context.applicationContext
+        running = true
+        failed = false
+        message = "집안일 기록을 복원하는 중…"
+        model.viewModelScope.launch {
+            var replaced = false
+            var remindersCleared = false
+            try {
+                withContext(NonCancellable) {
+                    model.restoreLocalBackup(data) {
+                        replaced = true
+                        HomeCrewChoreReminders.recoverAfterRestore(app)
+                        remindersCleared = true
+                    }
+                }
+                message = "복원했습니다. 집안일별 알림은 상세에서 다시 켜 주세요."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failed = true
+                message = when {
+                    remindersCleared -> "집안일은 복원됐지만 화면을 갱신하지 못했습니다. 앱을 다시 열어 주세요."
+                    replaced -> "집안일은 복원됐지만 알림 정리가 끝나지 않았습니다. 앱을 다시 열어 주세요."
+                    error is IllegalArgumentException -> error.message ?: "백업 파일을 확인해 주세요."
+                    else -> "복원하지 못했습니다. 백업 파일과 기기 저장 공간을 확인해 주세요."
+                }
+            } finally {
+                running = false
+            }
+        }
+    }
+}
 
 @Composable
 private fun BackupNotice(text: String, isError: Boolean = false) {
@@ -65,16 +118,25 @@ fun HomeCrewLocalDataScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    var transferring by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
-    BackHandler { if (!busy) onBack() }
+    val restore = viewModel.restoreStatus
+    val busy = transferring || restore.running
+    val leave: () -> Unit = {
+        if (!busy) {
+            restore.dismiss()
+            onBack()
+        }
+    }
+    BackHandler { leave() }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !busy) {
+            restore.dismiss()
             scope.launch {
-                busy = true
+                transferring = true
                 failed = false
                 exporting = true
                 message = "백업 파일을 저장하는 중…"
@@ -93,7 +155,7 @@ fun HomeCrewLocalDataScreen(
                     failed = true
                     message = "백업 파일을 저장하지 못했습니다. 저장 위치를 확인하고 다시 시도해 주세요."
                 } finally {
-                    busy = false
+                    transferring = false
                 }
             }
         }
@@ -101,9 +163,10 @@ fun HomeCrewLocalDataScreen(
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !busy) {
+            restore.dismiss()
             scope.launch {
-                busy = true
+                transferring = true
                 failed = false
                 exporting = false
                 message = "백업 파일을 읽는 중…"
@@ -122,7 +185,7 @@ fun HomeCrewLocalDataScreen(
                     pendingRestore = null
                     message = "백업 파일을 읽지 못했습니다. 16MB 이하의 JSON 파일인지 확인해 주세요."
                 } finally {
-                    busy = false
+                    transferring = false
                 }
             }
         }
@@ -130,7 +193,7 @@ fun HomeCrewLocalDataScreen(
 
     Surface(modifier = Modifier.fillMaxSize(), color = palette.background, contentColor = palette.ink) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).homeCrewFormWidth(),
             contentPadding = PaddingValues(
                 horizontal = HomeCrewDimensions.screenPadding,
                 vertical = HomeCrewDimensions.space16
@@ -141,7 +204,7 @@ fun HomeCrewLocalDataScreen(
                 ScreenHeader(
                     title = "로컬 데이터 관리",
                     subtitle = "집안일 기록 백업·복원",
-                    onBack = onBack,
+                    onBack = leave,
                     backEnabled = !busy
                 )
             }
@@ -187,7 +250,11 @@ fun HomeCrewLocalDataScreen(
                             onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        if (!exporting) message?.let { BackupNotice(it, failed) }
+                        if (!exporting) {
+                            val result = restore.message
+                            if (result != null) BackupNotice(result, restore.failed)
+                            else message?.let { BackupNotice(it, failed) }
+                        }
                     }
                 }
             }
@@ -217,23 +284,7 @@ fun HomeCrewLocalDataScreen(
                 TextButton(onClick = {
                     val data = pendingRestore ?: return@TextButton
                     pendingRestore = null
-                    scope.launch {
-                        busy = true
-                        failed = false
-                        message = "집안일 기록을 복원하는 중…"
-                        try {
-                            viewModel.restoreLocalBackup(data)
-                            com.hebi.homecrew.reminder.HomeCrewChoreReminders.clear(context)
-                            message = "복원했습니다. 집안일별 알림은 상세에서 다시 켜 주세요."
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            failed = true
-                            message = error.message ?: "복원에 실패했습니다. 기존 데이터는 유지됩니다."
-                        } finally {
-                            busy = false
-                        }
-                    }
+                    restore.start(viewModel, context, data)
                 }) { Text("기록 교체", color = palette.error) }
             },
             dismissButton = {

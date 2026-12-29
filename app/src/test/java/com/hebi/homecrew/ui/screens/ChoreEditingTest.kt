@@ -93,6 +93,24 @@ class ChoreEditingTest {
     }
 
     @Test
+    fun weeklyEditRespectsPassedTurnsAndExistingRotationOffset() {
+        val rule = draft().copy(
+            editingId = "weekly",
+            startDate = today.minusDays(1),
+            repeat = ChoreRepeat(ChoreRepeatMode.WEEKLY, setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY)),
+            assignment = ChoreAssignment(ChoreAssignmentMode.ROUND_ROBIN, members)
+        )
+        val expected = previewDraftInstances(rule, today)
+        assertEquals(listOf("지민", "민수", "나"), expected.take(3).map { it.definition.owner })
+        // Older schedules may have restarted mid-cycle. Do not move an existing turn.
+        val shifted = expected.first().let { it.copy(definition = it.definition.copy(owner = "민수")) }
+        val edit = draftFromDefinition(shifted.definition, today, members, listOf(shifted))
+            .copy(description = "설명만 수정")
+        assertEquals(listOf("민수", "나", "지민"), upcomingEditorOccurrences(edit, today).map { it.owner })
+        assertEquals("나", upcomingEditorOccurrences(edit.copy(startDate = today), today).first().owner)
+    }
+
+    @Test
     fun ownerRotationAndWeightedBalanceBehaveDeterministically() {
         val roundRobin = ChoreAssignment(ChoreAssignmentMode.ROUND_ROBIN, members)
         assertEquals(
@@ -104,6 +122,25 @@ class ChoreEditingTest {
             listOf("지민", "지민", "나"),
             assignedOwners(balanced, 3, 2, mapOf("나" to 4, "지민" to 0))
         )
+    }
+
+    @Test
+    fun oneTimeDateGuardOnlyAllowsUnchangedHistory() {
+        val past = draft().copy(startDate = today.minusDays(1))
+        assertNotNull(saveValidationError(past, members, today, null))
+        val edited = past.copy(editingId = "dish")
+        assertNotNull(saveValidationError(edited, members, today, today))
+        assertNotNull(saveValidationError(edited, members, today, null))
+        assertNull(saveValidationError(edited, members, today, past.startDate))
+        assertNull(saveValidationError(draft(), members, today, null))
+        assertNull(saveValidationError(past.copy(repeat = ChoreRepeat(ChoreRepeatMode.DAILY)), members, today, null))
+
+        val model = DemoChoreViewModel()
+        model.configureHousehold(HouseholdSetup("우리 집", members, "나", emptyList()))
+        model.openEditor(null, members, model.today.minusDays(1))
+        model.editDraft { it.copy(name = "어제") }
+        assertNull(model.saveEditor(members))
+        assertTrue(model.definitions.value.isEmpty())
     }
 
     @Test

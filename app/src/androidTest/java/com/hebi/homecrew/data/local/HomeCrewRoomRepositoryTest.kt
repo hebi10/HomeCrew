@@ -166,6 +166,46 @@ class HomeCrewRoomRepositoryTest {
     }
 
     @Test
+    fun pastOneTimeSaveCannotDropPendingWork() = runBlocking {
+        repository.initializeIfNeeded(setup(emptyList()), today)
+        val once = ChoreEditorDraft(name = "수리", startDate = today, assignment = ChoreAssignment())
+        val id = repository.save(once, members, emptyList(), today)
+        val initial = repository.snapshot()
+        for (target in listOf(id, null)) {
+            val invalid = once.copy(editingId = target, startDate = today.minusDays(1))
+            val failure = runCatching { repository.save(invalid, members, initial.chores, today) }
+            assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+            assertEquals(initial, repository.snapshot())
+        }
+        repository.save(once.copy(editingId = id, description = "메모"), members, initial.chores, today.plusDays(1))
+        reopenDatabase()
+        assertEquals("메모", repository.snapshot().definitions.single().description)
+        assertEquals(initial.chores.single().id, repository.snapshot().chores.single().id)
+    }
+
+    @Test
+    fun editingOnSecondTurnKeepsPreviewAndRotation() = runBlocking {
+        repository.initializeIfNeeded(setup(emptyList()), today)
+        val rule = ChoreEditorDraft(
+            name = "청소", startDate = today, repeat = ChoreRepeat(ChoreRepeatMode.DAILY),
+            assignment = ChoreAssignment(ChoreAssignmentMode.ROUND_ROBIN, members.take(2))
+        )
+        repository.save(rule, members, emptyList(), today)
+        val before = repository.snapshot()
+        val tomorrow = today.plusDays(1)
+        val edited = draftFromDefinition(before.definitions.single(), tomorrow, members).copy(name = "거실 청소")
+        val expected = listOf("지민", "나", "지민")
+        assertEquals(expected, upcomingEditorOccurrences(edited, tomorrow).map { it.owner })
+        repository.save(edited, members, before.chores, tomorrow)
+        reopenDatabase()
+        val saved = repository.snapshot().chores
+        assertEquals(expected, (0L..2L).map { day ->
+            saved.single { it.date == tomorrow.plusDays(day) }.definition.owner
+        })
+        assertEquals("나", saved.single { it.date == today }.definition.owner)
+    }
+
+    @Test
     fun newTaskRotationAndEditedHistorySurviveRestarts() = runBlocking {
         val household = setup(emptyList())
         repository.initializeIfNeeded(household, today)

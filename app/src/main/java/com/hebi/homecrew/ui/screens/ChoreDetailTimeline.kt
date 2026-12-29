@@ -6,6 +6,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+internal fun detailSubtitle(rule: ChoreDefinition, selected: DemoChore?): String {
+    val points = selected?.definition?.points ?: rule.points
+    val label = if (points == rule.points) "업무량" else "선택 회차"
+    return "${rule.category} · $label ${points}점"
+}
+
 internal fun selectedChoreOccurrence(
     occurrences: List<DemoChore>,
     selectedId: String?,

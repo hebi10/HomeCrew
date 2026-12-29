@@ -20,10 +20,16 @@ import androidx.work.WorkerParameters
 import com.hebi.homecrew.MainActivity
 import com.hebi.homecrew.data.local.HomeCrewDatabase
 import com.hebi.homecrew.data.local.HomeCrewRoomRepository
+import com.hebi.homecrew.data.local.RESTORE_REMINDER_RESET_KEY
+import com.hebi.homecrew.data.local.finishRestoreReminderReset
+import com.hebi.homecrew.data.local.homeCrewLocalWriteMutex
 import com.hebi.homecrew.ui.setup.LocalHouseholdStore
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal const val CHORE_CHANNEL = "homecrew_chore_time_v1"
 
@@ -57,10 +63,17 @@ internal object HomeCrewChoreReminders {
         schedule(context)
     }
 
+    suspend fun recoverAfterRestore(context: Context): Boolean = withContext(NonCancellable) {
+        finishRestoreReminderReset(HomeCrewDatabase.get(context).chores()) {
+            clear(context)
+        }
+    }
+
     @Synchronized
-    fun clear(context: Context) {
+    private fun clear(context: Context) {
         selected(context).forEach { NotificationManagerCompat.from(context).cancel(it, ALERT) }
-        prefs(context).edit().clear().apply()
+        // The Room marker may only be removed after the reset has reached disk.
+        check(prefs(context).edit().clear().commit())
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
     }
 
@@ -76,6 +89,7 @@ internal object HomeCrewChoreReminders {
     }
 
     suspend fun checkDue(context: Context, stopped: () -> Boolean) {
+        if (recoverAfterRestore(context)) return
         val ids = selected(context)
         if (ids.isEmpty() || !canNotifyChores(context) || LocalHouseholdStore(context).load() == null) return
         val dao = HomeCrewDatabase.get(context).chores()
@@ -96,8 +110,13 @@ internal object HomeCrewChoreReminders {
             }
             val now = ZonedDateTime.now()
             if (!choreReminderDue(task.scheduledTime, now, store.getLong("day:$id", Long.MIN_VALUE))) continue
-            if (dao.pendingReminder(id, day) != task || stopped()) continue
-            deliver(context, id, task.name, day)
+            // A restore may have committed while this worker was reading the old schedule.
+            homeCrewLocalWriteMutex.withLock {
+                if (dao.readState(RESTORE_REMINDER_RESET_KEY) == null &&
+                    dao.pendingReminder(id, day) == task && !stopped()) {
+                    deliver(context, id, task.name, day)
+                }
+            }
         }
     }
 

@@ -10,6 +10,13 @@ class HomeCrewScheduleScreenTest {
     private val today = LocalDate.of(2026, 11, 11)
 
     @Test
+    fun calendarKeepsSevenTouchTargetsAtLargeFont() {
+        assertEquals(336f, calendarMinDayWidth(1.6f) * 7, 0.001f)
+        assertEquals(48f, calendarMinDayWidth(1f), 0.001f)
+        assertTrue(calendarMinDayWidth(2f) >= 56f)
+    }
+
+    @Test
     fun weekKeepsSelectedWeekendAndHouseholdScopeSeparate() {
         val saturday = LocalDate.of(2026, 12, 12)
         val a = DemoChore("a", ChoreDefinition("a", "설거지", "주방", "나", "매일", 2, "20:00"), saturday)

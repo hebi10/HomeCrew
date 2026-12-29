@@ -339,6 +339,11 @@ fun HomeCrewScheduleScreen(
     }
 }
 
+// Match the scaled date circle. A 360dp phone has room for 7 × 48dp
+// after the two 12dp side insets, including at 1.6× text.
+internal fun calendarMinDayWidth(fontScale: Float): Float =
+    maxOf(HomeCrewDimensions.touchTarget.value, 28f * fontScale)
+
 @Composable
 private fun CalendarDays(
     selected: LocalDate,
@@ -348,7 +353,7 @@ private fun CalendarDays(
     // Scroll the calendar as a whole, so weekday headers always line up with dates.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
-        val minCell = maxOf(HomeCrewDimensions.touchTarget, (36 * density.fontScale).dp)
+        val minCell = calendarMinDayWidth(density.fontScale).dp
         val gridWidth = maxOf(maxWidth, minCell * 7)
         val scroll = rememberScrollState()
         val viewport = maxWidth
@@ -358,8 +363,14 @@ private fun CalendarDays(
             val offset = with(density) { (center - viewport / 2).roundToPx() }
             scroll.scrollTo(offset.coerceIn(0, scroll.maxValue))
         }
-        Box(Modifier.horizontalScroll(scroll)) {
-            Box(Modifier.width(gridWidth)) { content() }
+        Column {
+            if (gridWidth > viewport) {
+                Text("좌우로 밀어 다른 요일 보기", style = MaterialTheme.typography.bodySmall,
+                    color = LocalHomeCrewColors.current.muted)
+            }
+            Box(Modifier.horizontalScroll(scroll)) {
+                Box(Modifier.width(gridWidth)) { content() }
+            }
         }
     }
 }

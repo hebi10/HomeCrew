@@ -35,12 +35,25 @@ internal fun localMemberReferences(rows: HomeCrewRows): Set<String> =
     (rows.definitions.map { it.defaultOwner } + rows.members.map { it.memberName } +
         rows.occurrences.map { it.assignedMember } + rows.occurrences.mapNotNull { it.completedBy }).toSet()
 
+// A name can still identify a past assignee or completion actor after a legacy restore.
+internal fun localMemberNameError(
+    value: String, setup: HouseholdSetup, references: Set<String>, editingMember: String? = null
+): String? {
+    val name = value.trim()
+    val index = editingMember?.let { setup.members.indexOf(it) }
+    memberNameError(name, setup.members, index)?.let { return it }
+    if (name.any { it.isISOControl() }) return "올바른 구성원 이름을 입력해 주세요."
+    if (references.any { it != editingMember && it.trim().equals(name, ignoreCase = true) }) {
+        return "기존 배정 또는 완료 기록의 다른 이름과 중복됩니다."
+    }
+    return null
+}
+
 internal fun planLocalMemberChange(
     setup: HouseholdSetup, rows: HomeCrewRows, member: String, replacement: String?
 ): LocalMemberChangePlan {
     require(validateHouseholdSetup(setup))
-    val index = setup.members.indexOf(member)
-    if (index < 0) throw LocalMemberChangeRejected("구성원 정보가 변경되었습니다. 다시 확인해 주세요.")
+    if (member !in setup.members) throw LocalMemberChangeRejected("구성원 정보가 변경되었습니다. 다시 확인해 주세요.")
     val references = localMemberReferences(rows)
     val next = if (replacement == null) {
         if (setup.members.size <= 1) throw LocalMemberChangeRejected("최소 한 명의 구성원이 필요합니다.")
@@ -49,11 +62,7 @@ internal fun planLocalMemberChange(
         setup.copy(members = remaining, defaultMember = if (setup.defaultMember == member) remaining.first() else setup.defaultMember)
     } else {
         val name = replacement.trim()
-        memberNameError(name, setup.members, index)?.let { throw LocalMemberChangeRejected(it) }
-        if (name.any { it.isISOControl() }) throw LocalMemberChangeRejected("올바른 구성원 이름을 입력해 주세요.")
-        if (references.any { it != member && it.equals(name, ignoreCase = true) }) {
-            throw LocalMemberChangeRejected("기존 배정 또는 완료 기록의 다른 이름과 중복됩니다.")
-        }
+        localMemberNameError(name, setup, references, member)?.let { throw LocalMemberChangeRejected(it) }
         setup.copy(members = setup.members.map { if (it == member) name else it },
             defaultMember = if (setup.defaultMember == member) name else setup.defaultMember)
     }

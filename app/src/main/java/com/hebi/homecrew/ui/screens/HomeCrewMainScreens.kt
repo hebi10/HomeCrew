@@ -420,7 +420,7 @@ fun HomeCrewMainScreens(
                     onAssignment = { page = ChorePage.ASSIGNMENT },
                     onSave = {
                         if (saveState !is EditorSaveState.Saving) {
-                            val error = validationError(draft, memberNames)
+                            val error = viewModel.editorError(draft, memberNames)
                             if (error != null) {
                                 formError = error
                             } else {

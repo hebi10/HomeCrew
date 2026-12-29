@@ -21,6 +21,32 @@ import com.hebi.homecrew.ui.setup.LocalHouseholdStore
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 
+internal const val DAILY_SUMMARY_CHANNEL = "homecrew_daily_chores"
+
+internal fun dailySummaryAllowed(
+    appEnabled: Boolean,
+    channelImportance: Int?,
+    requireChannel: Boolean = false
+): Boolean = appEnabled && when (channelImportance) {
+    null -> !requireChannel
+    NotificationManager.IMPORTANCE_NONE -> false
+    else -> true
+}
+
+internal fun canNotifyDailySummary(context: Context, requireChannel: Boolean = false): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+    ) return false
+    val channel = context.getSystemService(NotificationManager::class.java)
+        .getNotificationChannel(DAILY_SUMMARY_CHANNEL)
+    return dailySummaryAllowed(
+        NotificationManagerCompat.from(context).areNotificationsEnabled(),
+        channel?.importance,
+        requireChannel
+    )
+}
+
 internal class HomeCrewDailySummaryWorker(
     context: Context,
     parameters: WorkerParameters
@@ -34,7 +60,7 @@ internal class HomeCrewDailySummaryWorker(
         val now = ZonedDateTime.now()
         val today = now.toLocalDate()
         if (preferences.alreadyDelivered(today.toEpochDay())) return Result.success()
-        if (!notificationsAllowed(context)) return Result.success()
+        if (!canNotifyDailySummary(context)) return Result.success()
         // A periodic run may still be anchored to an earlier zone or DST offset.
         // Do not deliver or mark today complete before the selected local time.
         if (!reminderTimeReached(now, settings.time)) return Result.retry()
@@ -48,13 +74,13 @@ internal class HomeCrewDailySummaryWorker(
             }
             val latestSettings = preferences.read()
             val deliveryTime = ZonedDateTime.now()
-            if (isStopped || !latestSettings.enabled || !notificationsAllowed(context)) return Result.success()
+            if (isStopped || !latestSettings.enabled || !canNotifyDailySummary(context)) return Result.success()
             if (deliveryTime.toLocalDate() != today ||
                 !reminderTimeReached(deliveryTime, latestSettings.time)
             ) return Result.retry()
             if (preferences.alreadyDelivered(today.toEpochDay())) return Result.success()
             if (remaining > 0) {
-                showNotification(context, remaining)
+                if (!showNotification(context, remaining)) return Result.success()
             } else {
                 NotificationManagerCompat.from(context).cancel(HomeCrewReminderScheduler.NOTIFICATION_ID)
             }
@@ -67,24 +93,13 @@ internal class HomeCrewDailySummaryWorker(
         }
     }
 
-    private fun notificationsAllowed(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-        ) return false
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-
     @SuppressLint("MissingPermission")
-    private fun showNotification(context: Context, remaining: Int) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    "homecrew_daily_chores", "오늘의 집안일", NotificationManager.IMPORTANCE_DEFAULT
-                )
-            )
-        }
+    private fun showNotification(context: Context, remaining: Int): Boolean {
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(DAILY_SUMMARY_CHANNEL, "오늘의 집안일", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        // Recreating a channel can restore a previous block. Never count that as a delivery.
+        if (!canNotifyDailySummary(context, requireChannel = true)) return false
         val pendingIntent = PendingIntent.getActivity(
             context, 0,
             Intent(context, MainActivity::class.java).apply {
@@ -92,7 +107,7 @@ internal class HomeCrewDailySummaryWorker(
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, "homecrew_daily_chores")
+        val notification = NotificationCompat.Builder(context, DAILY_SUMMARY_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("HomeCrew · 오늘의 집안일")
             .setContentText("오늘 남은 집안일 ${remaining}건")
@@ -102,5 +117,6 @@ internal class HomeCrewDailySummaryWorker(
         NotificationManagerCompat.from(context).notify(
             HomeCrewReminderScheduler.NOTIFICATION_ID, notification
         )
+        return true
     }
 }

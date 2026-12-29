@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +66,7 @@ import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
 import com.hebi.homecrew.ui.components.HomeCrewTextField
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
+import com.hebi.homecrew.ui.theme.homeCrewFormWidth
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import java.time.DayOfWeek
@@ -100,7 +102,7 @@ internal fun ChoreSubpageLayout(
     }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(palette.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding().homeCrewFormWidth()
     ) {
         // Keep the form's composition and scroll position when the keyboard changes the viewport.
         val sticky = maxHeight >= 280.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
@@ -333,7 +335,12 @@ fun HomeCrewChoreFormScreen(
                                 onChange(draft.copy(startDate = LocalDate.of(year, month + 1, day)))
                             },
                             start.year, start.monthValue - 1, start.dayOfMonth
-                        ).show()
+                        ).apply {
+                            if (draft.repeat.mode == ChoreRepeatMode.NONE && start >= today) {
+                                datePicker.minDate = today.atStartOfDay(java.time.ZoneId.systemDefault())
+                                    .toInstant().toEpochMilli()
+                            }
+                        }.show()
                     }
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.border)
@@ -444,7 +451,9 @@ fun HomeCrewRepeatScreen(
                                         onClick = { selectRepeatMode(option) },
                                         role = Role.RadioButton
                                     )
-                                    .semantics {
+                                    // Keep the label and checked state on the clickable radio node.
+                                    // Android 16 can cache a separate synthetic label after selection.
+                                    .clearAndSetSemantics {
                                         contentDescription = if (active) "선택됨: 반복 방식 ${option.label}"
                                         else "반복 방식: ${option.label}"
                                     }
@@ -606,7 +615,7 @@ fun HomeCrewAssignmentScreen(
                             .selectable(
                                 selected = active, onClick = { selectAssignmentMode(option) }, role = Role.RadioButton
                             )
-                            .semantics {
+                            .clearAndSetSemantics {
                                 contentDescription = if (active) "선택됨: 담당 방식 ${option.label}"
                                 else "담당 방식: ${option.label}"
                             }

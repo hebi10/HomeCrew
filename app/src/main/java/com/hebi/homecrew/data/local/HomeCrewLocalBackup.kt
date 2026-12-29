@@ -4,10 +4,27 @@ import com.hebi.homecrew.ui.setup.HouseholdSetup
 import com.hebi.homecrew.ui.setup.validateHouseholdSetup
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.time.LocalDate
+
+internal const val RESTORE_REMINDER_RESET_KEY = "homecrew.restore_reminders.v1"
+
+// The replacement transaction marks old reminder preferences as invalid.
+// A crash after clearing preferences can safely repeat this operation.
+internal suspend fun finishRestoreReminderReset(dao: HomeCrewDao, reset: () -> Unit): Boolean =
+    withContext(Dispatchers.IO) {
+        homeCrewLocalWriteMutex.withLock {
+            val marker = dao.readState(RESTORE_REMINDER_RESET_KEY) ?: return@withLock false
+            reset()
+            check(dao.clearSetupJournal(RESTORE_REMINDER_RESET_KEY, marker) == 1)
+            true
+        }
+    }
 
 /**
  * Versioned, user-selected local backup. No credentials or device-specific paths are stored.
@@ -22,6 +39,7 @@ object HomeCrewLocalBackup {
     private const val MAX_DEFINITIONS = 2_000
     private const val MAX_MEMBERS = 10_000
     private const val MAX_OCCURRENCES = 100_000
+    private val scheduledTime = Regex("([01][0-9]|2[0-3]):[0-5][0-9]")
 
     fun encode(household: HouseholdSetup, rows: HomeCrewRows): String {
         validateRows(rows)
@@ -152,8 +170,8 @@ object HomeCrewLocalBackup {
                             description = getString("description"),
                             startEpochDay = optionalLong("startEpochDay"),
                             repeatMode = getString("repeatMode"),
-                            weekdayMask = getInt("weekdayMask"),
-                            repeatIntervalDays = getInt("repeatIntervalDays"),
+                            weekdayMask = ruleInt("weekdayMask"),
+                            repeatIntervalDays = ruleInt("repeatIntervalDays"),
                             assignmentMode = getString("assignmentMode"),
                             createdAtEpochMillis = getLong("createdAtEpochMillis"),
                             updatedAtEpochMillis = getLong("updatedAtEpochMillis")
@@ -193,6 +211,10 @@ object HomeCrewLocalBackup {
         }
     }
 
+    // JSONObject.getInt silently truncates fractional rules and wraps large masks.
+    private fun JSONObject.ruleInt(key: String): Int =
+        requireNotNull(get(key) as? Int) { "백업의 반복 규칙에는 정수가 필요합니다." }
+
     private fun JSONObject.optionalString(key: String): String? =
         if (isNull(key)) null else getString(key)
 
@@ -213,7 +235,10 @@ object HomeCrewLocalBackup {
         val validEpochDays = LocalDate.MIN.toEpochDay()..LocalDate.MAX.toEpochDay()
         require(rows.definitions.all { (it.startEpochDay == null || it.startEpochDay in validEpochDays) &&
             it.points in 1..5 &&
-            it.name.length in 1..40 && it.description.length <= 300 &&
+            it.name.isNotBlank() && it.name.length <= 40 && it.description.length <= 300 &&
+            scheduledTime.matches(it.scheduledTime) &&
+            it.weekdayMask in 0..127 &&
+            (it.repeatMode != "WEEKLY" && it.repeatMode != "BIWEEKLY" || it.weekdayMask != 0) &&
             it.repeatIntervalDays in 1..30 &&
             it.repeatMode in setOf(ENDED_REPEAT_MODE, "NONE", "DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM") &&
             it.assignmentMode in setOf("FIXED", "ROUND_ROBIN", "BALANCED") }) {

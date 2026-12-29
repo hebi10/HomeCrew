@@ -2,6 +2,8 @@ package com.hebi.homecrew.data.local
 
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -11,6 +13,26 @@ class HomeCrewLocalMemberPlanTest {
         emptyList(), listOf(ChoreAssignmentMemberEntity("task", 0, "A")),
         listOf(ChoreOccurrenceEntity("row", "task", 20780, "B", 2, true, 1000, "과거 구성원"))
     )
+    @Test fun unlistedReferencesCannotBeReusedByNewOrRenamedMembers() {
+        val references = localMemberReferences(rows)
+        assertNotNull(localMemberNameError(" 과거 구성원 ", setup, references))
+        assertNotNull(localMemberNameError("과거 구성원", setup, references, "C"))
+        val oldAssignment = rows.copy(members = listOf(ChoreAssignmentMemberEntity("task", 0, "Guest")))
+        val assigned = localMemberReferences(oldAssignment)
+        assertNotNull(localMemberNameError("guest", setup, assigned))
+        assertThrows(LocalMemberChangeRejected::class.java) {
+            planLocalMemberChange(setup, oldAssignment, "C", " guest ")
+        }
+    }
+
+    @Test fun validAdditionAndCaseOnlyRenameStayAvailable() {
+        val references = localMemberReferences(rows)
+        assertNull(localMemberNameError("새 구성원", setup, references))
+        assertNull(localMemberNameError("a", setup, references, "A"))
+        assertNotNull(localMemberNameError(" c ", setup, references))
+        assertNotNull(localMemberNameError("A\nB", setup, references))
+    }
+
     @Test fun renameChangesOnlyExactMemberAndDefault() {
         val plan = planLocalMemberChange(setup, rows, "A", "가족")
         assertEquals(listOf("가족", "B", "C"), plan.after.members)

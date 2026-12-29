@@ -252,7 +252,14 @@ class ChoreEditorScreenshotTest {
         val selectedWeekly = device.wait(
             Until.findObject(By.desc("선택됨: 반복 방식 매주")), 8_000
         )
-        requireNotNull(selectedWeekly) { "주간 반복 선택이 적용되지 않았습니다." }
+        if (selectedWeekly == null) {
+            screenshot("error-1d-weekly")
+            device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-weekly.xml"))
+            error("주간 반복 선택이 적용되지 않았습니다.")
+        }
+        assertTrue("이전 반복 방식이 계속 선택되어 있습니다.",
+            !device.hasObject(By.desc("선택됨: 반복 방식 반복 안 함")))
+        device.dumpWindowHierarchy(File(outputDirectory(), "09-chore-repeat-weekly.xml"))
         val weekdays = listOf("월", "화", "수", "목", "금", "토", "일")
         val bounds = weekdayBounds(weekdays)
         val rowSizes = bounds.groupingBy { it.centerY() }.eachCount().values.toList()
@@ -321,51 +328,38 @@ class ChoreEditorScreenshotTest {
         requireNotNull(undo) { "선택한 회차 완료 상태가 반영되지 않습니다." }
         screenshot("11-chore-detail-completed")
 
-        var history = device.wait(Until.findObject(By.text("최근 완료 기록")), 1_000)
-        repeat(8) {
-            if (history == null) {
-                device.swipe(
-                    device.displayWidth / 2, device.displayHeight * 3 / 5,
-                    device.displayWidth / 2, device.displayHeight / 4, 18
-                )
-                device.waitForIdle()
-                history = device.wait(Until.findObject(By.text("최근 완료 기록")), 1_000)
-            }
-        }
-        requireNotNull(history) { "최근 완료 기록 목록이 표시되지 않습니다." }
-        screenshot("11-chore-recent-completions")
-
-        val completionDate = java.time.LocalDate.now()
+        val completionDate = LocalDate.now()
         val historyDescription = "회차 선택: 완료 · $completionDate"
         val historyRow = By.desc(historyDescription)
-        var selectedHistory = device.wait(Until.findObject(historyRow), 1_000)
-        repeat(12) {
-            if (selectedHistory == null) {
-                device.swipe(
-                    device.displayWidth / 2,
-                    device.displayHeight * 3 / 5,
-                    device.displayWidth / 2,
-                    device.displayHeight / 4,
-                    18
-                )
-                device.waitForIdle()
-                selectedHistory = device.wait(Until.findObject(historyRow), 1_000)
+        val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        // A heading can appear before the row is tappable. Scroll in small steps and
+        // resolve fresh bounds after settling, never reuse a node across a navigation.
+        fun visibleHistory(): android.graphics.Rect? {
+            device.waitForIdle()
+            return device.findObject(historyRow)?.visibleBounds?.takeIf {
+                it.height() + 1 >= (64 * density).toInt()
             }
         }
-        if (selectedHistory == null) {
+        var historyBounds = visibleHistory()
+        repeat(16) {
+            if (historyBounds == null) {
+                device.swipe(
+                    device.displayWidth / 2, device.displayHeight * 3 / 5,
+                    device.displayWidth / 2, device.displayHeight * 2 / 5, 28
+                )
+                historyBounds = visibleHistory()
+            }
+        }
+        if (historyBounds == null) {
             screenshot("error-1d-recent-completion")
             device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-recent-completion.xml"))
         }
-        requireNotNull(selectedHistory) { "최근 완료 회차를 선택할 수 없습니다: $historyDescription" }.click()
+        requireNotNull(historyBounds) { "최근 완료 회차를 선택할 수 없습니다: $historyDescription" }
+        requireNotNull(device.findObject(By.text("최근 완료 기록"))) { "최근 완료 기록 목록이 표시되지 않습니다." }
+        screenshot("11-chore-recent-completions")
+        val tap = requireNotNull(visibleHistory()) { "선택 직전 완료 회차가 사라졌습니다." }
+        assertTrue("완료 회차를 누르지 못했습니다.", device.click(tap.centerX(), tap.centerY()))
         device.waitForIdle()
-        val detailTitle = By.desc("화면 제목: 설거지")
-        repeat(3) {
-            if (!device.hasObject(detailTitle)) {
-                // A touch during the list's fling can stop the scroll before it opens the row.
-                device.findObject(historyRow)?.click()
-                device.wait(Until.hasObject(detailTitle), 2_000)
-            }
-        }
         awaitScreen("설거지")
         requireNotNull(device.wait(Until.findObject(By.textStartsWith("$completionDate · ")), 5_000))
         requireNotNull(device.wait(Until.findObject(By.textStartsWith("실제 완료자: ")), 5_000))

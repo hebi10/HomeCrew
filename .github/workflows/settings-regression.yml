@@ -4,6 +4,15 @@ on:
     branches: [main]
     paths:
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewScheduleScreen.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/ChoreEditing.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/ChoreEditorPreview.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/DemoChoreViewModel.kt'
+      - 'app/src/main/java/com/hebi/homecrew/data/local/HomeCrewRoomRepository.kt'
+      - 'app/src/main/java/com/hebi/homecrew/data/local/HomeCrewDao.kt'
+      - 'app/src/main/java/com/hebi/homecrew/data/local/HomeCrewLocalBackup.kt'
+      - 'app/src/main/java/com/hebi/homecrew/reminder/HomeCrewChoreReminders.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewLocalDataScreen.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreDetailScreen.kt'
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoresScreen.kt'
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreEditorScreens.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewQuickCompletionUndoTest.kt'
@@ -73,7 +82,13 @@ jobs:
           if screens + "HomeCrewChoreEditorScreens.kt" in paths:
               cases.append({"label": "editor-dark", "font": "1.0", "night": "yes",
                   "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
-          if "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt" in paths:
+          local = "app/src/main/java/com/hebi/homecrew/data/local/"
+          room_test = "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt"
+          if paths & {room_test, local + "HomeCrewRoomRepository.kt", local + "HomeCrewDao.kt",
+                      screens + "ChoreEditing.kt", screens + "DemoChoreViewModel.kt", screens + "ChoreEditorPreview.kt"}:
+              cases.append({"label": "protect-one-time", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#pastOneTimeSaveCannotDropPendingWork"})
+              cases.append({"label": "preserve-rotation", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#editingOnSecondTurnKeepsPreviewAndRotation"})
+          if room_test in paths:
               cases.append({"label": "repeat-first-date", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#recyclingSkipsWednesdayAndKeepsHistoryAfterReopen"})
               cases.append({"label": "repeat-end-restore", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#endedRuleSurvivesRestoreWithoutRemovingSkippedOrCompletedDays"})
           if (prefix + "HomeCrewSharedAdditionalScreensInstrumentedTest.kt" in paths or
@@ -102,10 +117,17 @@ jobs:
               test = "com.hebi.homecrew.qa.HomeCrewLocalDataScreenshotTest#localBackupScreenCanBeOpenedWithoutChangingData"
               cases.append({"label": "design-local-data", "font": "1.0", "firstInstall": "guided", "test": test})
               cases.append({"label": "first-install-solo", "font": "1.0", "firstInstall": "solo", "test": test})
-          if paths & {prefix + "ChoreEditorScreenshotTest.kt",
-                      "app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreEditorScreens.kt"}:
+          if paths & {prefix + "ChoreEditorScreenshotTest.kt", screens + "HomeCrewChoreEditorScreens.kt",
+                      screens + "HomeCrewChoreDetailScreen.kt", screens + "ChoreEditing.kt",
+                      screens + "ChoreEditorPreview.kt"}:
+              cases.append({"label": "weekly-android16", "api": 36, "font": "1.0", "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
               cases.append({"label": "repeat-large-font", "font": "1.6", "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
           local_backup_test = "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewLocalBackupTest.kt"
+          if paths & {local_backup_test, local + "HomeCrewLocalBackup.kt", local + "HomeCrewDao.kt",
+                      local + "HomeCrewRoomRepository.kt", screens + "HomeCrewLocalDataScreen.kt",
+                      "app/src/main/java/com/hebi/homecrew/reminder/HomeCrewChoreReminders.kt"}:
+              cases.append({"label": "malformed-backup", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#malformedRulesCannotReplaceLocalData"})
+              cases.append({"label": "restore-reminder-cleanup", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#interruptedReminderCleanupRecoversAfterRestore"})
           if local_backup_test in paths:
               cases.append({"label": "initial-setup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingSetupRecoversAfterHouseholdWriteFails"})
               cases.append({"label": "initial-backup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingRestoreRecoversAfterHouseholdWriteFails"})
@@ -130,7 +152,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.scope.outputs.cases) }}
-    name: API35 ${{ matrix.label }}
+    name: API${{ matrix.api || 35 }} ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -174,7 +196,7 @@ jobs:
           CAPTURE_DESIGN_TABS: ${{ matrix.label == 'design-main-tabs' }}
           FIRST_INSTALL_MODE: ${{ matrix.firstInstall || '' }}
         with:
-          api-level: 35
+          api-level: ${{ matrix.api || 35 }}
           arch: x86_64
           target: google_apis
           profile: ${{ matrix.profile || 'pixel_6' }}

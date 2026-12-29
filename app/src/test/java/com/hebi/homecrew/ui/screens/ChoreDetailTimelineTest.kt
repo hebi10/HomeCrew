@@ -20,6 +20,15 @@ class ChoreDetailTimelineTest {
         time = "20:00"
     )
 
+    @Test
+    fun subtitleUsesHistoricalWorkloadWithoutChangingTheRule() {
+        val current = definition.copy(points = 5)
+        val history = chore("done", -1, done = true)
+        assertEquals("주방 · 선택 회차 2점", detailSubtitle(current, history))
+        assertEquals("주방 · 업무량 5점", detailSubtitle(current, null))
+        assertEquals("주방 · 업무량 2점", detailSubtitle(definition, history))
+    }
+
     private fun chore(
         id: String,
         offset: Long,
