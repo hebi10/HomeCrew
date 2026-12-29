@@ -122,6 +122,27 @@ class MainScreensScreenshotTest {
         device.waitForIdle()
     }
 
+    private fun assertWeeklyChartFitsAboveActions() {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val density = resources.displayMetrics.density
+        // Larger fonts use a scrollable layout. Check the complete axis on a regular phone.
+        if (resources.configuration.fontScale > 1f || device.displayHeight / density < 800f ||
+            device.displayWidth / density < 360f) return
+        device.waitForIdle()
+        val boundary = (device.findObject(By.text("실행 취소"))
+            ?: requireNotNull(device.findObject(By.desc("통계 탭")))).visibleBounds.top
+        val columns = device.findObjects(By.desc(java.util.regex.Pattern.compile("[월화수목금토일]요일 완료 [0-9]+건")))
+        assertTrue("요일별 완료 통계 7개가 모두 보여야 합니다.", columns.size == 7)
+        // The bar (64dp) and both 20sp text lines must be inside the scroll viewport.
+        for (column in columns) {
+            val bounds = column.visibleBounds
+            assertTrue(
+                "통계의 요일 또는 건수가 가려졌습니다: $bounds, 하단 동작 위치 $boundary",
+                bounds.bottom <= boundary && bounds.height() / density >= 104f
+            )
+        }
+    }
+
     private fun screenshot(name: String) {
         val directory = qaDirectory()
         device.waitForIdle()
@@ -301,6 +322,7 @@ class MainScreensScreenshotTest {
         tapTab("통계")
         awaitScreenTitle("통계")
         awaitText("완료율")
+        assertWeeklyChartFitsAboveActions()
         screenshot("06-stats-after-completion")
 
         tapTab("홈")

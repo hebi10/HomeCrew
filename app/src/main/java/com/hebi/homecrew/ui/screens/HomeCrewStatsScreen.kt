@@ -86,19 +86,31 @@ fun HomeCrewStatsScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             horizontal = HomeCrewDimensions.screenPadding,
-            vertical = HomeCrewDimensions.space24
+            vertical = HomeCrewDimensions.space16
         ),
         verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
     ) {
-        item { ScreenHeader("통계", "집안일 완료 및 업무량") }
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
-                StatisticsPeriod.entries.forEach { choice ->
-                    HomeCrewFilterChip(
-                        label = choice.label,
-                        selected = choice == period,
-                        onClick = { period = choice }
-                    )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val periods: @Composable () -> Unit = {
+                    StatisticsPeriod.entries.forEach { choice ->
+                        HomeCrewFilterChip(
+                            label = choice.label,
+                            selected = choice == period,
+                            onClick = { period = choice }
+                        )
+                    }
+                }
+                val gap = Arrangement.spacedBy(HomeCrewDimensions.space8)
+                if (maxWidth >= (280 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp) {
+                    ScreenHeader("통계") {
+                        Row(horizontalArrangement = gap) { periods() }
+                    }
+                } else {
+                    Column(verticalArrangement = gap) {
+                        ScreenHeader("통계")
+                        FlowRow(horizontalArrangement = gap) { periods() }
+                    }
                 }
             }
         }
@@ -117,17 +129,10 @@ fun HomeCrewStatsScreen(
             }
         }
         item {
-            Text(
-                if (period == StatisticsPeriod.WEEK) "이번 주 월요일~일요일 · ${activeMember ?: "전체 구성원"}" else
-                    "이번 달 1일~말일 · ${activeMember ?: "전체 구성원"}",
-                color = palette.muted,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        item {
             CompletionOverview(
                 period = period,
                 summary = summary,
+                selectedMember = activeMember,
                 toDate = toDate,
                 overdue = overdue,
                 personalPoints = activeMember?.let { memberPoints[it]?.actual }
@@ -226,6 +231,7 @@ fun HomeCrewStatsScreen(
 private fun CompletionOverview(
     period: StatisticsPeriod,
     summary: ChoreSummary,
+    selectedMember: String?,
     toDate: ChoreSummary,
     overdue: Int,
     personalPoints: Int?
@@ -233,7 +239,20 @@ private fun CompletionOverview(
     val palette = LocalHomeCrewColors.current
     BorderedSection {
         Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
-            Text("완료율", style = MaterialTheme.typography.labelLarge, color = palette.muted)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "완료율", modifier = Modifier.padding(end = HomeCrewDimensions.space8),
+                    style = MaterialTheme.typography.labelLarge, color = palette.muted
+                )
+                val range = if (period == StatisticsPeriod.WEEK) "이번 주 월요일~일요일" else "이번 달 1일~말일"
+                Text(
+                    "$range · ${selectedMember ?: "전체 구성원"}",
+                    style = MaterialTheme.typography.bodySmall, color = palette.muted
+                )
+            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -309,7 +328,7 @@ private fun SummaryStatCard(
     Column(
         modifier = modifier
             .background(palette.subtle, MaterialTheme.shapes.small)
-            .padding(HomeCrewDimensions.space12)
+            .padding(horizontal = HomeCrewDimensions.space12, vertical = HomeCrewDimensions.space8)
             .semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4)
     ) {
@@ -377,6 +396,7 @@ private fun PeriodBarChart(
                 }
             }
         } else {
+            val barHeight = 64.dp
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 counts.forEachIndexed { index, count ->
                     val label = if (weekly) weekdayLabel(start.plusDays(index.toLong())) else "${index + 1}주"
@@ -391,13 +411,13 @@ private fun PeriodBarChart(
                             color = palette.muted
                         )
                         Box(
-                            modifier = Modifier.fillMaxWidth().height(80.dp),
+                            modifier = Modifier.fillMaxWidth().height(barHeight),
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             if (count > 0) {
                                 Box(
                                     Modifier.fillMaxWidth(0.52f)
-                                        .height((count.toFloat() / maxCount * 80).coerceAtLeast(1f).dp)
+                                        .height((barHeight * (count.toFloat() / maxCount)).coerceAtLeast(1.dp))
                                         .background(palette.ink, RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
                                 )
                             }

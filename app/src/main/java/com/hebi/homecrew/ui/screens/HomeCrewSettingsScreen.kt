@@ -211,20 +211,23 @@ private fun LocalMemberRow(
                     .semantics { contentDescription = "$member 기본으로 설정" }
             ) { Text("기본으로 설정") }
         }
-        TextButton(
-            enabled = !busy,
-            onClick = onRename,
-            contentPadding = buttonPadding,
-            modifier = controls.testTag("homecrew-rename-member-$member")
-                .semantics { contentDescription = "$member 이름 수정" }
-        ) { Text("이름 수정") }
-        TextButton(
-            enabled = !busy && deleteReason == null,
-            onClick = onDelete,
-            contentPadding = buttonPadding,
-            modifier = controls.testTag("homecrew-delete-member-$member")
-                .semantics { contentDescription = "$member 삭제" }
-        ) { Text("삭제") }
+        // Keep the two record actions together when a long name wraps the controls.
+        Row(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
+            TextButton(
+                enabled = !busy,
+                onClick = onRename,
+                contentPadding = buttonPadding,
+                modifier = controls.testTag("homecrew-rename-member-$member")
+                    .semantics { contentDescription = "$member 이름 수정" }
+            ) { Text("이름 수정") }
+            TextButton(
+                enabled = !busy && deleteReason == null,
+                onClick = onDelete,
+                contentPadding = buttonPadding,
+                modifier = controls.testTag("homecrew-delete-member-$member")
+                    .semantics { contentDescription = "$member 삭제" }
+            ) { Text("삭제") }
+        }
     }
     if (deleteReason != null) {
         Row(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
