@@ -936,3 +936,19 @@ test('simultaneous approval attempts compete for the final household slot', { ti
   await read(path, [first, second][1 - winner], 403);
   await call('createHouseholdInvite', { householdId }, owner, 'FAILED_PRECONDITION');
 });
+
+test('server validates owner and current name before renaming the shared home', async () => {
+  const owner = await account();
+  const other = await account();
+  const { householdId } = await call('createSharedHousehold', {
+    name: '이전 이름', requestId: randomUUID(), displayName: '가족',
+  }, owner);
+  const payload = { householdId, expectedName: '이전 이름', name: '바꾼 이름' };
+  await call('renameSharedHousehold', payload, other, 'PERMISSION_DENIED');
+  await call('renameSharedHousehold', payload, owner);
+  await call('renameSharedHousehold', payload, owner);
+  await call('renameSharedHousehold', { ...payload, name: '중복 수정' }, owner, 'ABORTED');
+  assert.equal((await read('households/' + householdId, owner)).name.stringValue, '바꾼 이름');
+  const denied = await callRaw('sharedSpace', { operation: 'renameSharedHousehold', payload }, owner);
+  assert.equal(denied.status === 401 || denied.status === 403, true);
+});

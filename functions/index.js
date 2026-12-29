@@ -1,4 +1,6 @@
-import { requireActiveAccount } from './account-deletion-guard.js';
+import { allowedOperation } from './friends-core.js';
+import { normalizeSharedHouseholdName } from './household-create-core.js';
+import { assertActiveAccount, requireActiveAccount } from './account-deletion-guard.js';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
@@ -351,3 +353,40 @@ export { getHouseholdRoster, updateHouseholdMemberName, changeHouseholdMembershi
 export { getAccountDeletionPreflight } from './account-deletion-preflight.js';
 
 export { getAccountDeletionStatus, requestAccountDeletion, finishRequestedAccountDeletion } from './account-deletion.js';
+
+export { refillSharedSchedules } from './refill.js';
+
+export const renameSharedHousehold = onCall(options, async request => {
+  const uid = uidOf(request);
+  const home = houseRef(request.data?.householdId);
+  let name;
+  try { name = normalizeSharedHouseholdName(request.data?.name); }
+  catch { throw new HttpsError('invalid-argument', 'Check the household name.'); }
+  await db.runTransaction(async tx => {
+    await requireActiveAccount(tx, db, uid);
+    const current = (await tx.get(home)).data();
+    if (current?.ownerUid !== uid) throw new HttpsError('permission-denied', 'Owner required.');
+    if (current.name === name) return;
+    if (current.name !== request.data.expectedName || current.migrationPublishLock) {
+      throw new HttpsError('aborted', 'Reload household.');
+    }
+    tx.update(home, { name, updatedAt: FieldValue.serverTimestamp() });
+  });
+  return { householdId: home.id };
+});
+
+// A single capped public entry point. The emulator keeps the individual handlers testable.
+// Only the verified SDK request supplies auth and app. Never spread user-supplied properties into it.
+export const sharedSpace = onCall({
+  region: 'asia-northeast3', enforceAppCheck: true, minInstances: 0,
+  maxInstances: 2, concurrency: 8, timeoutSeconds: 60,
+}, async request => {
+  const operation = allowedOperation(request, process.env);
+  if (!operation) throw new HttpsError('permission-denied', 'This client cannot use shared households.');
+  const uid = uidOf(request);
+  if (operation !== 'requestAccountDeletion' && operation !== 'getAccountDeletionStatus') {
+    await assertActiveAccount(db, uid);
+  }
+  const handlers = await import('./index.js');
+  return handlers[operation].run({ ...request, data: request.data.payload });
+});
