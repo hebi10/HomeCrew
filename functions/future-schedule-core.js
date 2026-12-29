@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { isScheduledDate, scheduledAssignee } from './recurrence-core.js';
 
-export function planFutureSchedule(schedule, rows, today) {
+// A null rule means an explicit end, only after the caller authorizes it.
+export function planFutureSchedule(schedule, rows, today, points) {
+  const weights = [];
   const changes = [];
   let protectedCount = 0;
   let balancedDeferred = 0;
@@ -15,12 +17,16 @@ export function planFutureSchedule(schedule, rows, today) {
       continue;
     }
     const cancelled = row.scheduleCancelledAt != null;
-    const scheduled = isScheduledDate(schedule, date);
+    const scheduled = schedule != null && isScheduledDate(schedule, date);
     if (!scheduled) {
       if (!cancelled) changes.push({ id: row.id, date, revision: row.revision, type: 'CANCEL' });
       continue;
     }
-    if (schedule.assignmentMode === 'BALANCED') {
+    const balanced = schedule.assignmentMode === 'BALANCED';
+    if (points != null && row.workloadPoints !== points && !(balanced && cancelled)) {
+      weights.push({ id: row.id, date, revision: row.revision, workloadPoints: points });
+    }
+    if (balanced) {
       // Do not rebalance previously assigned work or guess a workload for restored rows.
       if (cancelled || !schedule.memberUids.includes(row.assignedUid)) balancedDeferred++;
       continue;
@@ -32,7 +38,7 @@ export function planFutureSchedule(schedule, rows, today) {
     }
   }
   return {
-    changes, protectedCount, balancedDeferred,
+    changes, protectedCount, balancedDeferred, weights,
     cancelled: changes.filter(c => c.type === 'CANCEL').length,
     reassigned: changes.filter(c => c.type === 'REASSIGN').length,
     restored: changes.filter(c => c.type === 'RESTORE').length,

@@ -28,7 +28,17 @@ internal class HomeCrewRemoteSyncGateway(
     private val functions: FirebaseFunctions,
     private val boundUid: String? = null
 ) : RemoteHouseholdChoreGateway {
-    override fun observe(householdId: String): Flow<RemoteSnapshot> = flow {
+    override fun observe(householdId: String): Flow<RemoteSnapshot> =
+        observeAuthorized(householdId, null)
+
+    override fun observeRange(
+        householdId: String, fromEpochDay: Long, toEpochDay: Long
+    ): Flow<RemoteSnapshot> {
+        require(fromEpochDay <= toEpochDay)
+        return observeAuthorized(householdId, fromEpochDay..toEpochDay)
+    }
+
+    private fun observeAuthorized(householdId: String, days: LongRange?): Flow<RemoteSnapshot> = flow {
         val expectedUid = requireUid()
         requireValidCloudId(householdId)
 
@@ -43,22 +53,27 @@ internal class HomeCrewRemoteSyncGateway(
 
         val homeFlow = observeHousehold(householdId, expectedUid)
         val choreFlow = observeCollection(householdId, "chores", expectedUid)
-        val occurrenceFlow = observeCollection(householdId, "occurrences", expectedUid)
+        val occurrenceFlow = observeCollection(householdId, "occurrences", expectedUid, days)
         val memberFlow = observeCollection(householdId, "members", expectedUid)
         val profileFlow = observeCollection(householdId, "memberProfiles", expectedUid)
         emitAll(combine(homeFlow, choreFlow, occurrenceFlow, memberFlow, profileFlow) { home, chores, occurrences, members, profiles ->
             check(auth.currentUser?.uid == expectedUid) {
                 "Firebase account changed while observing shared data"
             }
+            val stale = home.metadata.isFromCache || home.metadata.hasPendingWrites() ||
+                listOf(chores, occurrences, members, profiles).any {
+                    it.metadata.isFromCache || it.metadata.hasPendingWrites()
+                }
+            // Never pass a shared-cache payload to UI or an empty-target check.
+            if (stale) return@combine RemoteSnapshot(emptyList(), emptyList(), mayBeStale = true)
+            val currentMembers = decodeMembers(home, members, profiles)
+            check(currentMembers.any { it.uid == expectedUid }) { "Household membership changed" }
+            val legacyPoints = chores.documents.associate { it.id to it.getLong("legacyWorkloadPoints")?.toInt() }
             RemoteSnapshot(
                 chores = chores.documents.map(::decodeChore),
-                occurrences = occurrences.documents.map(::decodeOccurrence),
-                mayBeStale = home.metadata.isFromCache || chores.metadata.isFromCache ||
-                    occurrences.metadata.isFromCache || home.metadata.hasPendingWrites() ||
-                    chores.metadata.hasPendingWrites() || occurrences.metadata.hasPendingWrites() ||
-                    members.metadata.isFromCache || members.metadata.hasPendingWrites() ||
-                    profiles.metadata.isFromCache || profiles.metadata.hasPendingWrites(),
-                members = decodeMembers(home, members, profiles)
+                occurrences = occurrences.documents.map { decodeOccurrence(it, legacyPoints) },
+                mayBeStale = false,
+                members = currentMembers
             )
         })
     }
@@ -85,20 +100,43 @@ internal class HomeCrewRemoteSyncGateway(
         return (response["revision"] as? Number)?.toLong() ?: error("Missing cloud revision")
     }
 
+    override suspend fun createScheduledChore(
+        householdId: String, choreId: String, name: String, category: String,
+        description: String, points: Int, scheduledTime: String, schedule: RemoteSchedule
+    ): Long {
+        requireUid()
+        requireValidCloudId(householdId)
+        require(scheduledTime.isNotBlank())
+        val chore = RemoteChore(
+            choreId, name, category, points, schedule.memberUids.first(), 1L,
+            schedule, scheduledTime, description
+        )
+        val result = call("createRemoteChore", mapOf(
+            "householdId" to householdId, "chore" to chore.writableFields(), "schedule" to schedule.payload()
+        ))
+        check(result["choreId"] == choreId && (result["created"] as Number).toInt() in 0..63)
+        return (result["revision"] as Number).toLong().also { check(it > 0) }
+    }
+
     override suspend fun configureSchedule(
+        householdId: String, choreId: String, expectedRevision: Long, schedule: RemoteSchedule
+    ): Long = changeSchedule(householdId, choreId, expectedRevision, schedule)
+
+    override suspend fun changeSchedule(
         householdId: String,
         choreId: String,
         expectedRevision: Long,
-        schedule: RemoteSchedule
+        schedule: RemoteSchedule?
     ): Long {
         requireUid()
         requireValidCloudId(householdId)
         requireValidCloudId(choreId)
         require(expectedRevision > 0)
-        val result = call("configureRemoteSchedule", mapOf(
-            "householdId" to householdId, "choreId" to choreId,
-            "expectedRevision" to expectedRevision, "schedule" to schedule.payload()
-        ))
+        val payload = mutableMapOf<String, Any>(
+            "householdId" to householdId, "choreId" to choreId, "expectedRevision" to expectedRevision
+        )
+        if (schedule == null) payload["end"] = true else payload["schedule"] = schedule.payload()
+        val result = call("configureRemoteSchedule", payload)
         check(result["choreId"] == choreId)
         return (result["revision"] as? Number)?.toLong() ?: error("Missing schedule revision")
     }
@@ -125,6 +163,27 @@ internal class HomeCrewRemoteSyncGateway(
         return RemoteGenerationResult(created, existing)
     }
 
+    override suspend fun previewChoreEdit(
+        householdId: String, chore: RemoteChore
+    ): RemoteFutureSchedulePreview = futureScheduleResult(
+        "previewRemoteFutureSchedule", householdId, chore.id, chore.revision, null, chore
+    )
+
+    override suspend fun updateChore(
+        householdId: String, chore: RemoteChore, previewDigest: String, applyFuture: Boolean
+    ): Long {
+        requireUid()
+        requireValidCloudId(householdId)
+        require(chore.revision in 1 until Long.MAX_VALUE)
+        require(previewDigest.matches(Regex("[a-f0-9]{64}")))
+        val response = call("applyRemoteFutureSchedule", mapOf(
+            "householdId" to householdId, "choreId" to chore.id, "expectedRevision" to chore.revision,
+            "edit" to chore.editPayload(), "previewDigest" to previewDigest, "applyFuture" to applyFuture
+        ))
+        check(response["previewDigest"] == previewDigest)
+        return (response["revision"] as Number).toLong().also { check(it == chore.revision + 1) }
+    }
+
     override suspend fun previewFutureSchedule(
         householdId: String, choreId: String, expectedRevision: Long
     ): RemoteFutureSchedulePreview = futureScheduleResult(
@@ -138,7 +197,8 @@ internal class HomeCrewRemoteSyncGateway(
     )
 
     private suspend fun futureScheduleResult(
-        function: String, householdId: String, choreId: String, revision: Long, digest: String?
+        function: String, householdId: String, choreId: String, revision: Long, digest: String?,
+        edit: RemoteChore? = null
     ): RemoteFutureSchedulePreview {
         requireUid()
         requireValidCloudId(householdId)
@@ -149,6 +209,7 @@ internal class HomeCrewRemoteSyncGateway(
             "householdId" to householdId, "choreId" to choreId, "expectedRevision" to revision
         )
         if (digest != null) payload["previewDigest"] = digest
+        if (edit != null) payload["edit"] = edit.editPayload()
         val result = call(function, payload)
         fun count(key: String) = (result[key] as Number).toInt()
         return RemoteFutureSchedulePreview(
@@ -158,7 +219,9 @@ internal class HomeCrewRemoteSyncGateway(
             (result["changes"] as List<*>).map { value ->
                 val change = value as Map<*, *>
                 RemoteFutureScheduleChange((change["date"] as Number).toLong(), change["type"] as String)
-            }
+            },
+            created = (result["created"] as? Number)?.toInt() ?: 0,
+            reweighted = (result["reweighted"] as? Number)?.toInt() ?: 0
         )
     }
 
@@ -315,17 +378,46 @@ internal class HomeCrewRemoteSyncGateway(
     override suspend fun recordCompletion(
         householdId: String,
         command: RemoteCompletionCommand
+    ): RemoteCompletionResult = confirmTransition(command.expectedRevision) {
+        completeOccurrence(
+            householdId, command.occurrenceId, command.completed, command.expectedRevision, command.requestId
+        )
+    }
+
+    override suspend fun recordSkip(
+        householdId: String, occurrenceId: String, skipped: Boolean,
+        expectedRevision: Long, requestId: String, reason: String?
+    ): RemoteCompletionResult = confirmTransition(expectedRevision) {
+        requireUid()
+        requireValidCloudId(householdId)
+        requireValidCloudId(occurrenceId)
+        require(expectedRevision in 1 until Long.MAX_VALUE)
+        require(requestId.matches(Regex("[a-zA-Z0-9_-]{20,72}")))
+        val payload = mutableMapOf<String, Any>(
+            "householdId" to householdId, "occurrenceId" to occurrenceId,
+            "skipped" to skipped, "expectedRevision" to expectedRevision, "requestId" to requestId
+        )
+        if (!reason.isNullOrBlank()) {
+            require(skipped && reason.length <= 120)
+            payload["reason"] = reason.trim()
+        }
+        val result = call("recordChoreSkip", payload)
+        check(result["occurrenceId"] == occurrenceId)
+        (result["revision"] as Number).toLong()
+    }
+
+    private suspend fun confirmTransition(
+        expectedRevision: Long, operation: suspend () -> Long
     ): RemoteCompletionResult {
         return try {
-            val revision = completeOccurrence(
-                householdId, command.occurrenceId, command.completed,
-                command.expectedRevision, command.requestId
-            )
-            if (revision == command.expectedRevision + 1) {
+            val revision = operation()
+            if (revision == expectedRevision + 1) {
                 RemoteCompletionResult.Accepted(revision)
             } else RemoteCompletionResult.Unknown
         } catch (error: CancellationException) {
             throw error
+        } catch (_: IllegalArgumentException) {
+            RemoteCompletionResult.Rejected
         } catch (error: FirebaseFunctionsException) {
             when (error.code) {
                 FirebaseFunctionsException.Code.ABORTED,
@@ -401,7 +493,8 @@ internal class HomeCrewRemoteSyncGateway(
     private fun observeCollection(
         householdId: String,
         collectionName: String,
-        expectedUid: String
+        expectedUid: String,
+        days: LongRange? = null
     ): Flow<QuerySnapshot> = callbackFlow {
         val sessionListener = FirebaseAuth.AuthStateListener { current ->
             if (current.currentUser?.uid != expectedUid) {
@@ -417,7 +510,10 @@ internal class HomeCrewRemoteSyncGateway(
 
         val reference = firestore.collection("households").document(householdId)
             .collection(collectionName)
-        val registration = reference.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+        val query = if (days == null) reference else reference
+            .whereGreaterThanOrEqualTo("scheduledEpochDay", days.first)
+            .whereLessThanOrEqualTo("scheduledEpochDay", days.last)
+        val registration = query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (auth.currentUser?.uid != expectedUid) {
                 close(IllegalStateException("Cloud session changed during subscription"))
             } else if (error != null) {
@@ -481,10 +577,14 @@ internal class HomeCrewRemoteSyncGateway(
         points = requireNotNull(doc.getLong("points")).toInt(),
         assigneeUid = requireNotNull(doc.getString("assigneeUid")),
         revision = requireNotNull(doc.getLong("revision")),
-        schedule = decodeSchedule(doc)
+        schedule = if (doc.getBoolean("ended") == true) null else decodeSchedule(doc),
+        scheduledTime = doc.getString("scheduledTime").orEmpty(),
+        description = doc.getString("description").orEmpty(),
+        creatorUid = doc.getString("creatorUid"),
+        ended = doc.getBoolean("ended") == true
     )
 
-    private fun decodeOccurrence(doc: DocumentSnapshot) = RemoteOccurrence(
+    private fun decodeOccurrence(doc: DocumentSnapshot, legacyPoints: Map<String, Int?>) = RemoteOccurrence(
         id = doc.id,
         definitionId = requireNotNull(doc.getString("definitionId")),
         scheduledEpochDay = requireNotNull(doc.getLong("scheduledEpochDay")),
@@ -493,7 +593,10 @@ internal class HomeCrewRemoteSyncGateway(
         completedByUid = doc.getString("completedByUid"),
         revision = requireNotNull(doc.getLong("revision")),
         skipped = doc.getTimestamp("skippedAt") != null,
-        workloadPoints = doc.getLong("workloadPoints")?.toInt(),
-        scheduleCancelled = doc.getTimestamp("scheduleCancelledAt") != null
+        workloadPoints = doc.getLong("workloadPoints")?.toInt()
+            ?: legacyPoints[requireNotNull(doc.getString("definitionId"))],
+        scheduleCancelled = doc.getTimestamp("scheduleCancelledAt") != null,
+        completedAtEpochMillis = doc.getTimestamp("completedAt")?.toDate()?.time,
+        skipReason = doc.getString("skipReason")
     )
 }

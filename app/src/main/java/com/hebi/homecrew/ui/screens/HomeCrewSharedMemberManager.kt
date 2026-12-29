@@ -25,6 +25,7 @@ import com.hebi.homecrew.data.cloud.HomeCrewSharedHouseholdGateway
 import com.hebi.homecrew.data.cloud.RemoteHouseholdMember
 import com.hebi.homecrew.data.cloud.SharedHouseholdRoster
 import com.hebi.homecrew.data.cloud.SharedMembershipAction
+import com.hebi.homecrew.data.cloud.SharedTransferAction
 import com.hebi.homecrew.data.cloud.normalizeSharedMemberName
 import com.hebi.homecrew.data.cloud.sharedMemberLabel
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
@@ -54,6 +55,7 @@ internal fun HomeCrewSharedMemberManager(
     var edit by remember { mutableStateOf<NameEdit?>(null) }
     var name by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf<MemberConfirmation?>(null) }
+    var transferAction by remember { mutableStateOf<SharedTransferAction?>(null) }
 
     suspend fun refresh() {
         roster = null
@@ -95,6 +97,54 @@ internal fun HomeCrewSharedMemberManager(
                         Text("데이터 이전 세션 정리 전에는 소유권을 이전할 수 없습니다.", color = palette.warning,
                             style = MaterialTheme.typography.bodySmall)
                     }
+                    current.transfer?.let { proposal ->
+                        val target = current.members.indexOfFirst { it.uid == proposal.memberUid }
+                        val label = sharedMemberLabel(current.members[target], target, accountUid)
+                        BorderedSection {
+                            val expires = java.time.Instant.ofEpochMilli(proposal.expiresAtMs)
+                                .atZone(java.time.ZoneId.systemDefault())
+                                .format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm"))
+                            Text(if (owner) "${label}님의 수락 대기 중" else "소유권 이전 요청을 받았습니다.",
+                                style = MaterialTheme.typography.titleMedium)
+                            Text("만료 $expires · 구성원이나 별명이 바뀌면 다시 요청해야 해요.",
+                                style = MaterialTheme.typography.bodySmall, color = palette.muted)
+                            if (owner) {
+                                TextButton(enabled = !busy, onClick = {
+                                    transferAction = SharedTransferAction.CANCEL_TRANSFER
+                                }) { Text("이전 요청 취소") }
+                            } else if (proposal.memberUid == accountUid) {
+                                Button(enabled = !busy, onClick = {
+                                    transferAction = SharedTransferAction.ACCEPT_TRANSFER
+                                }) { Text("소유권 받기") }
+                                TextButton(enabled = !busy, onClick = {
+                                    transferAction = SharedTransferAction.DECLINE_TRANSFER
+                                }) { Text("이전 거절") }
+                            }
+                        }
+                        transferAction?.let { reply ->
+                            val prompt = when (reply) {
+                                SharedTransferAction.ACCEPT_TRANSFER ->
+                                    "이 집의 소유자가 되어 초대와 구성원을 관리합니다. 기존 소유자는 일반 구성원이 되며 이전 초대 코드는 무효화됩니다."
+                                SharedTransferAction.DECLINE_TRANSFER -> "소유권을 받지 않고 일반 구성원으로 남습니다."
+                                SharedTransferAction.CANCEL_TRANSFER -> "이전 요청을 취소하고 소유권을 유지합니다."
+                            }
+                            AlertDialog(onDismissRequest = { transferAction = null },
+                                title = { Text("소유권 이전 확인") }, text = { Text(prompt) },
+                                confirmButton = {
+                                    TextButton(enabled = !busy, onClick = {
+                                        transferAction = null
+                                        run {
+                                            withTimeout(35_000) {
+                                                gateway.respondToTransfer(householdId, proposal, reply, current.digest)
+                                            }
+                                            refresh()
+                                        }
+                                    }) { Text("확인") }
+                                },
+                                dismissButton = { TextButton(onClick = { transferAction = null }) { Text("돌아가기") } }
+                            )
+                        }
+                    }
                     current.members.forEachIndexed { index, person ->
                         val label = sharedMemberLabel(person, index, accountUid)
                         Text(label, style = MaterialTheme.typography.titleMedium)
@@ -106,7 +156,7 @@ internal fun HomeCrewSharedMemberManager(
                             }) { Text("이름 수정") }
                         }
                         if (owner && !person.isOwner) {
-                            TextButton(enabled = !busy && !current.transferBlocked, onClick = {
+                            TextButton(enabled = !busy && !current.transferBlocked && current.transfer == null, onClick = {
                                 confirmation = MemberConfirmation(SharedMembershipAction.TRANSFER, person, label, current.digest)
                             }) { Text("소유권 이전") }
                             TextButton(enabled = !busy, onClick = {
@@ -155,7 +205,7 @@ internal fun HomeCrewSharedMemberManager(
             SharedMembershipAction.REMOVE -> "구성원 제거"
         }
         val description = when (request.action) {
-            SharedMembershipAction.TRANSFER -> "${request.label}에게 관리 권한을 이전합니다. 본인은 일반 구성원으로 남으며 이전에 발급한 초대 코드는 무효화됩니다."
+            SharedMembershipAction.TRANSFER -> "${request.label}님이 24시간 안에 수락하면 소유권이 이전됩니다. 나는 일반 구성원으로 남고 이전에 발급한 초대 코드는 무효화됩니다."
             SharedMembershipAction.LEAVE -> "공동 공간의 조회·수정 권한이 없어집니다. 과거 기록과 기기 원본은 유지됩니다."
             SharedMembershipAction.REMOVE -> "${request.label}의 조회·수정 권한을 제거합니다. 과거 기록은 보존하며 담당자를 다시 선택해야 합니다."
         }
@@ -169,7 +219,8 @@ internal fun HomeCrewSharedMemberManager(
                         if (request.action == SharedMembershipAction.LEAVE) onClose()
                         else {
                             refresh()
-                            message = "최신 구성원 상태를 확인했습니다."
+                            message = if (request.action == SharedMembershipAction.TRANSFER)
+                                "소유권 이전을 요청했습니다. 상대방이 수락해야 이전됩니다." else "최신 구성원 상태를 확인했습니다."
                         }
                     }
                 }) { Text("확인") }

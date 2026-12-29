@@ -145,7 +145,7 @@ internal fun HomeCrewGoogleAccountSetting(signIn: GoogleSignIn, onBusyChanged: (
 
     if (showDeletionReview && accountUid != null && uiState.accountActionsEnabled) {
         key(accountUid) {
-            HomeCrewAccountDeletionReviewDialog(sharedGateway) { showDeletionReview = false }
+            HomeCrewAccountDeletionReviewDialog(sharedGateway, signIn, accountUid) { showDeletionReview = false }
         }
     }
 

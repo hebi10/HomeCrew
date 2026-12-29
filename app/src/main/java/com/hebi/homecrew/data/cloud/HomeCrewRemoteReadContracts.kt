@@ -2,6 +2,7 @@ package com.hebi.homecrew.data.cloud
 
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 internal data class RemoteChore(
     val id: String,
@@ -10,8 +11,32 @@ internal data class RemoteChore(
     val points: Int,
     val assigneeUid: String,
     val revision: Long,
-    val schedule: RemoteSchedule? = null
-)
+    val schedule: RemoteSchedule? = null,
+    val scheduledTime: String = "",
+    val description: String = "",
+    val creatorUid: String? = null,
+    val ended: Boolean = false
+) {
+    fun writableFields(): Map<String, Any> {
+        requireValidCloudId(id)
+        val fields = mutableMapOf<String, Any>(
+            "id" to id, "name" to name.trim(), "category" to category.trim(),
+            "description" to description.trim(), "points" to points,
+            "assigneeUid" to (if (ended) assigneeUid else schedule?.memberUids?.first() ?: assigneeUid)
+        )
+        if (scheduledTime.isNotEmpty()) {
+            require(scheduledTime.matches(Regex("([01][0-9]|2[0-3]):[0-5][0-9]")))
+            fields["scheduledTime"] = scheduledTime
+        }
+        return fields
+    }
+
+    fun editPayload(): Map<String, Any> = buildMap {
+        put("chore", writableFields())
+        put("end", ended)
+        if (!ended && schedule != null) put("schedule", schedule.payload())
+    }
+}
 
 internal data class RemoteOccurrence(
     val id: String,
@@ -23,7 +48,9 @@ internal data class RemoteOccurrence(
     val revision: Long,
     val skipped: Boolean = false,
     val workloadPoints: Int? = null,
-    val scheduleCancelled: Boolean = false
+    val scheduleCancelled: Boolean = false,
+    val completedAtEpochMillis: Long? = null,
+    val skipReason: String? = null
 )
 
 internal data class RemoteSnapshot(
@@ -34,7 +61,18 @@ internal data class RemoteSnapshot(
 )
 
 internal interface RemoteHouseholdReadGateway {
+    // Full collection reads remain available for explicit migration checks.
     fun observe(householdId: String): Flow<RemoteSnapshot>
+
+    fun observeRange(householdId: String, fromEpochDay: Long, toEpochDay: Long): Flow<RemoteSnapshot> {
+        require(fromEpochDay <= toEpochDay)
+        return observe(householdId).map { current ->
+            if (current.mayBeStale) RemoteSnapshot(emptyList(), emptyList(), true)
+            else current.copy(
+                occurrences = current.occurrences.filter { it.scheduledEpochDay in fromEpochDay..toEpochDay }
+            )
+        }
+    }
 }
 
 internal data class RemoteCompletionCommand(
@@ -62,6 +100,29 @@ internal interface RemoteHouseholdChoreGateway : RemoteHouseholdReadGateway {
         householdId: String, choreId: String, name: String, category: String,
         description: String, points: Int, assigneeUid: String
     ): Long
+
+    // Never emulate atomic mutations by chaining separate legacy calls.
+    suspend fun createScheduledChore(
+        householdId: String, choreId: String, name: String, category: String,
+        description: String, points: Int, scheduledTime: String, schedule: RemoteSchedule
+    ): Long = error("Atomic creation unavailable")
+
+    suspend fun previewChoreEdit(
+        householdId: String, chore: RemoteChore
+    ): RemoteFutureSchedulePreview = error("Edit preview unavailable")
+
+    suspend fun updateChore(
+        householdId: String, chore: RemoteChore, previewDigest: String, applyFuture: Boolean
+    ): Long = error("Atomic editing unavailable")
+
+    suspend fun changeSchedule(
+        householdId: String, choreId: String, expectedRevision: Long, schedule: RemoteSchedule?
+    ): Long = configureSchedule(householdId, choreId, expectedRevision, schedule ?: error("Ending unavailable"))
+
+    suspend fun recordSkip(
+        householdId: String, occurrenceId: String, skipped: Boolean,
+        expectedRevision: Long, requestId: String, reason: String? = null
+    ): RemoteCompletionResult = RemoteCompletionResult.Rejected
 
     suspend fun configureSchedule(
         householdId: String, choreId: String, expectedRevision: Long, schedule: RemoteSchedule
@@ -148,11 +209,14 @@ internal data class RemoteFutureSchedulePreview(
     val restored: Int,
     val protectedCount: Int,
     val balancedDeferred: Int,
-    val changes: List<RemoteFutureScheduleChange>
+    val changes: List<RemoteFutureScheduleChange>,
+    val created: Int = 0,
+    val reweighted: Int = 0
 ) {
     init {
         require(digest.matches(Regex("[a-f0-9]{64}")))
         require(listOf(cancelled, reassigned, restored, protectedCount, balancedDeferred).all { it in 0..62 })
+        require(created in 0..63 && reweighted in 0..62)
         require(changes.size == cancelled + reassigned + restored && changes.size <= 62)
         require(changes.all { it.type in setOf("CANCEL", "REASSIGN", "RESTORE") })
     }

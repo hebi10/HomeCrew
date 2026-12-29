@@ -1,9 +1,11 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
+import { requireActiveAccount } from './account-deletion-guard.js';
 import {
   requireDocumentId, normalizeRemoteChore, nextRevision, mutationDigest,
-  remoteOccurrenceId, validateScheduledEpochDay,
+  remoteOccurrenceId, validateScheduledEpochDay, canEditDefinition, normalizeSkipReason,
+  transitionProblem, skipDigest,
 } from './sync-core.js';
 
 import {
@@ -36,6 +38,18 @@ function validatedChore(raw) {
   try { return normalizeRemoteChore(raw); }
   catch { throw new HttpsError('invalid-argument', 'Invalid chore payload.'); }
 }
+function requireEditor(definition, ownerUid, uid) {
+  if (!canEditDefinition(definition, ownerUid, uid)) {
+    throw new HttpsError('permission-denied', 'Creator or household owner required.');
+  }
+}
+function readSchedule(raw) {
+  try { return normalizeRemoteSchedule(raw); }
+  catch { throw new HttpsError('invalid-argument', 'Invalid or unsupported schedule.'); }
+}
+function todayInSeoul() {
+  return Math.floor((Date.now() + 9 * 3600000) / 86400000);
+}
 async function checkAssignee(tx, home, assigneeUid, ownerUid) {
   if (assigneeUid !== ownerUid) {
     const assignee = await tx.get(home.collection('members').doc(assigneeUid));
@@ -46,7 +60,7 @@ async function checkAssignee(tx, home, assigneeUid, ownerUid) {
 // Every occurrence creator touches the already-read household document. This
 // serializes competing allocations across chore definitions as well as membership
 // changes. Read only the relevant weeks and fail closed on oversized ledgers.
-async function balancedRows(tx, home, schedule, dates, points, ownerUid) {
+async function balancedRows(tx, home, schedule, dates, points, ownerUid, adjustments = new Map()) {
   await Promise.all(schedule.memberUids.map(uid => checkAssignee(tx, home, uid, ownerUid)));
   const first = workloadWeekBounds(Math.min(...dates)).from;
   const last = workloadWeekBounds(Math.max(...dates)).to;
@@ -56,7 +70,7 @@ async function balancedRows(tx, home, schedule, dates, points, ownerUid) {
   if (ledger.size > 2048) {
     throw new HttpsError('resource-exhausted', 'Too many existing occurrences for balanced generation.');
   }
-  const rows = ledger.docs.map(doc => doc.data())
+  const rows = ledger.docs.map(doc => ({ ...doc.data(), ...adjustments.get(doc.id) }))
     .filter(row => row.scheduleCancelledAt == null && schedule.memberUids.includes(row.assignedUid));
   const missingDefinitions = [...new Set(rows
     .filter(row => row.workloadPoints == null).map(row => row.definitionId))];
@@ -68,7 +82,7 @@ async function balancedRows(tx, home, schedule, dates, points, ownerUid) {
     const legacy = await tx.getAll(...missingDefinitions.map(id =>
       home.collection('chores').doc(requireDocumentId(id))));
     legacy.forEach(doc => {
-      if (doc.exists) definitions.set(doc.id, doc.data().points);
+      if (doc.exists) definitions.set(doc.id, doc.data().legacyWorkloadPoints ?? doc.data().points);
     });
   }
   try {
@@ -89,31 +103,69 @@ function occurrencePoints(definition) {
   return points;
 }
 
+// Calculate new dates before staging any writes. The household read/write
+// serializes allocations, migrations, membership checks and concurrent creates.
+async function fillWindow(tx, home, schedule, today, points, ownerUid, existing, adjustments) {
+  const missing = scheduleWindow(schedule, today, today + 62)
+    .filter(row => !existing.has(row.scheduledEpochDay));
+  if (missing.length && schedule.assignmentMode === 'BALANCED') {
+    return balancedRows(tx, home, schedule, missing.map(row => row.scheduledEpochDay),
+      points, ownerUid, adjustments);
+  }
+  await Promise.all(schedule.memberUids.map(uid => checkAssignee(tx, home, uid, ownerUid)));
+  return missing;
+}
+
+function insertOccurrences(tx, home, choreId, rows, workloadPoints) {
+  for (const row of rows) {
+    const id = remoteOccurrenceId(choreId, row.scheduledEpochDay);
+    tx.create(home.collection('occurrences').doc(id), {
+      definitionId: choreId, ...row, workloadPoints,
+      completed: false, completedByUid: null, completedAt: null, skippedAt: null,
+      revision: 1, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+}
+
 export const createRemoteChore = onCall(options, async (request) => {
   const uid = requireSignedIn(request);
   const home = homeRef(request.data?.householdId);
   const chore = validatedChore(request.data?.chore);
+  const schedule = request.data?.schedule === undefined ? null : readSchedule(request.data.schedule);
+  if (schedule && (!chore.scheduledTime || chore.assigneeUid !== schedule.memberUids[0])) {
+    throw new HttpsError('invalid-argument', 'Scheduled chores require a time and a matching assignment.');
+  }
+  const creationDigest = createHash('sha256').update(JSON.stringify({ chore, schedule })).digest('hex');
   const task = home.collection('chores').doc(chore.id);
   return getFirestore().runTransaction(async (tx) => {
+    await requireActiveAccount(tx, getFirestore(), uid);
     const [homeSnap, actor, existing] = await Promise.all([
       tx.get(home), tx.get(home.collection('members').doc(uid)), tx.get(task),
     ]);
     requireAuthorisedHousehold(homeSnap, actor, uid);
     if (existing.exists) {
       const stored = existing.data();
-      if (stored.creatorUid === uid && Object.keys(chore).every(k => stored[k] === chore[k])) {
-        return { choreId: chore.id, revision: stored.revision, replayed: true };
+      const matches = stored.creationDigest === creationDigest ||
+        (!schedule && !stored.creationDigest && Object.keys(chore).every(k => stored[k] === chore[k]));
+      if (stored.creatorUid === uid && matches) {
+        return { choreId: chore.id, revision: stored.revision, created: stored.initialCount ?? 0, replayed: true };
       }
       throw new HttpsError('already-exists', 'Chore already exists. Resolve before importing.');
     }
-    await checkAssignee(tx, home, chore.assigneeUid, homeSnap.data().ownerUid);
+    const ownerUid = homeSnap.data().ownerUid;
+    const rows = schedule
+      ? await fillWindow(tx, home, schedule, todayInSeoul(), chore.points, ownerUid, new Set())
+      : [];
+    if (!schedule) await checkAssignee(tx, home, chore.assigneeUid, ownerUid);
     // Serialize empty-target migration against normal chore creation.
     tx.update(home, { updatedAt: FieldValue.serverTimestamp() });
     tx.create(task, {
-      ...chore, creatorUid: uid, revision: 1, createdAt: FieldValue.serverTimestamp(),
+      ...chore, ...(schedule ? { schedule } : {}), creationDigest, initialCount: rows.length,
+      creatorUid: uid, revision: 1, createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
-    return { choreId: chore.id, revision: 1, replayed: false };
+    insertOccurrences(tx, home, chore.id, rows, chore.points);
+    return { choreId: chore.id, revision: 1, created: rows.length, replayed: false };
   });
 });
 
@@ -124,11 +176,14 @@ export const updateRemoteChore = onCall(options, async (request) => {
   const task = home.collection('chores').doc(chore.id);
   const expected = request.data?.expectedRevision;
   return getFirestore().runTransaction(async (tx) => {
+    await requireActiveAccount(tx, getFirestore(), uid);
     const [homeSnap, actor, old] = await Promise.all([
       tx.get(home), tx.get(home.collection('members').doc(uid)), tx.get(task),
     ]);
     requireAuthorisedHousehold(homeSnap, actor, uid);
     if (!old.exists) throw new HttpsError('not-found', 'Chore not found.');
+    requireEditor(old.data(), homeSnap.data().ownerUid, uid);
+    if (old.data().ended) throw new HttpsError('failed-precondition', 'Schedule has ended.');
     let revision;
     try { revision = nextRevision(old.data().revision, expected); }
     catch { throw new HttpsError('aborted', 'Chore was changed on another device. Reload before editing.'); }
@@ -137,7 +192,8 @@ export const updateRemoteChore = onCall(options, async (request) => {
     }
     await checkAssignee(tx, home, chore.assigneeUid, homeSnap.data().ownerUid);
     tx.update(task, {
-      ...chore, revision, updatedAt: FieldValue.serverTimestamp(),
+      ...chore, legacyWorkloadPoints: old.data().legacyWorkloadPoints ?? old.data().points,
+      revision, updatedAt: FieldValue.serverTimestamp(),
     });
     return { choreId: chore.id, revision };
   });
@@ -159,6 +215,7 @@ export const ensureRemoteOccurrence = onCall(options, async (request) => {
   const occurrence = home.collection('occurrences').doc(occurrenceId);
 
   return getFirestore().runTransaction(async (tx) => {
+    await requireActiveAccount(tx, getFirestore(), uid);
     const [homeSnap, actor, definition, existing] = await Promise.all([
       tx.get(home), tx.get(home.collection('members').doc(uid)),
       tx.get(task), tx.get(occurrence),
@@ -177,6 +234,7 @@ export const ensureRemoteOccurrence = onCall(options, async (request) => {
     try { validateScheduledEpochDay(scheduledEpochDay); }
     catch { throw new HttpsError('invalid-argument', 'Outside the creation window.'); }
     const storedDefinition = definition.data();
+    if (storedDefinition.ended) throw new HttpsError('failed-precondition', 'Schedule has ended.');
     const workloadPoints = occurrencePoints(storedDefinition);
     let assigneeUid = storedDefinition.assigneeUid;
     if (storedDefinition.schedule) {
@@ -204,57 +262,77 @@ export const ensureRemoteOccurrence = onCall(options, async (request) => {
   });
 });
 
-export const recordChoreCompletion = onCall(options, async (request) => {
+async function recordTransition(request, type) {
   const uid = requireSignedIn(request);
   const home = homeRef(request.data?.householdId);
   let occurrenceId;
   try { occurrenceId = requireDocumentId(request.data?.occurrenceId); }
   catch { throw new HttpsError('invalid-argument', 'Invalid occurrence ID.'); }
-  const completed = request.data?.completed;
+  const skipping = type === 'skip';
+  const enabled = skipping ? request.data?.skipped : request.data?.completed;
   const expected = request.data?.expectedRevision;
-  if (typeof completed !== 'boolean') {
-    throw new HttpsError('invalid-argument', 'Completion status must be a boolean.');
+  if (typeof enabled !== 'boolean' || !Number.isSafeInteger(expected) || expected < 1) {
+    throw new HttpsError('invalid-argument', 'Status and expected revision are required.');
   }
-  let digest;
+  const requestId = request.data?.requestId;
+  let digest, reason;
   try {
-    digest = mutationDigest(home.id, uid, request.data?.requestId, occurrenceId, completed);
-  } catch { throw new HttpsError('invalid-argument', 'Request ID is required.'); }
+    if (skipping) {
+      reason = normalizeSkipReason(request.data?.reason, enabled);
+      digest = skipDigest(home.id, uid, requestId, occurrenceId, enabled, reason, expected);
+    } else {
+      digest = mutationDigest(home.id, uid, requestId, occurrenceId, enabled, expected);
+    }
+  } catch { throw new HttpsError('invalid-argument', 'Invalid request ID or skip reason.'); }
   const opId = createHash('sha256').update(
     home.id + ':' + uid + ':' + request.data.requestId,
   ).digest('hex');
   const op = home.collection('operations').doc(opId);
   const occurrence = home.collection('occurrences').doc(occurrenceId);
   return getFirestore().runTransaction(async (tx) => {
+    await requireActiveAccount(tx, getFirestore(), uid);
     const [homeSnap, actor, old, previous] = await Promise.all([
       tx.get(home), tx.get(home.collection('members').doc(uid)),
       tx.get(occurrence), tx.get(op),
     ]);
     requireAuthorisedHousehold(homeSnap, actor, uid);
     if (previous.exists) {
-      if (previous.data().digest !== digest) {
+      const receipt = previous.data();
+      // A retry from the previous app version omitted the revision in its digest.
+      // Its durable receipt must still describe this precise transition.
+      const legacy = !skipping && receipt.revision === expected + 1 &&
+        receipt.digest === mutationDigest(home.id, uid, requestId, occurrenceId, enabled);
+      if (receipt.type !== type || (receipt.digest !== digest && !legacy)) {
         throw new HttpsError('already-exists', 'Mutation key reused with different data.');
       }
       return { occurrenceId, revision: previous.data().revision, replayed: true };
     }
     if (!old.exists) throw new HttpsError('not-found', 'Occurrence not found.');
-    if (old.data().skippedAt != null || old.data().scheduleCancelledAt != null) {
-      throw new HttpsError('failed-precondition', 'Skipped or cancelled chores cannot be completed.');
-    }
     let revision;
     try { revision = nextRevision(old.data().revision, expected); }
     catch { throw new HttpsError('aborted', 'Completion changed elsewhere. Reload and retry.'); }
+    const problem = transitionProblem(old.data(), type, enabled, uid, homeSnap.data().ownerUid);
+    if (problem) throw new HttpsError(problem, 'Occurrence cannot make this transition.');
+    const patch = skipping ? {
+      skippedAt: enabled ? FieldValue.serverTimestamp() : null,
+      skippedByUid: enabled ? uid : null, skipReason: reason,
+    } : {
+      completed: enabled, completedByUid: enabled ? uid : null,
+      completedAt: enabled ? FieldValue.serverTimestamp() : null,
+    };
     tx.update(occurrence, {
-      completed, completedByUid: completed ? uid : null,
-      completedAt: completed ? FieldValue.serverTimestamp() : null,
-      revision, updatedAt: FieldValue.serverTimestamp(),
+      ...patch, revision, updatedAt: FieldValue.serverTimestamp(),
     });
     tx.create(op, {
-      actorUid: uid, occurrenceId, digest, revision,
-      type: 'completion', createdAt: FieldValue.serverTimestamp(),
+      actorUid: uid, occurrenceId, digest, revision, type, enabled,
+      createdAt: FieldValue.serverTimestamp(),
     });
     return { occurrenceId, revision, replayed: false };
   });
-});
+}
+
+export const recordChoreCompletion = onCall(options, request => recordTransition(request, 'completion'));
+export const recordChoreSkip = onCall(options, request => recordTransition(request, 'skip'));
 
 
 // Schedule changes are revision-checked. Existing occurrences (including
@@ -262,52 +340,60 @@ export const recordChoreCompletion = onCall(options, async (request) => {
 export const configureRemoteSchedule = onCall(options, async (request) => {
   const uid = requireSignedIn(request);
   const home = homeRef(request.data?.householdId);
-  let choreId, schedule;
-  try {
-    choreId = requireDocumentId(request.data?.choreId);
-    schedule = normalizeRemoteSchedule(request.data?.schedule);
-  } catch { throw new HttpsError('invalid-argument', 'Invalid or unsupported schedule.'); }
+  let choreId;
+  try { choreId = requireDocumentId(request.data?.choreId); }
+  catch { throw new HttpsError('invalid-argument', 'Invalid chore identifier.'); }
+  const end = request.data?.end === true;
+  const schedule = end ? null : readSchedule(request.data?.schedule);
   const task = home.collection('chores').doc(choreId);
   return getFirestore().runTransaction(async tx => {
+    await requireActiveAccount(tx, getFirestore(), uid);
     const [house, actor, definition] = await Promise.all([
       tx.get(home), tx.get(home.collection('members').doc(uid)), tx.get(task),
     ]);
     requireAuthorisedHousehold(house, actor, uid);
     if (!definition.exists) throw new HttpsError('not-found', 'Chore not found.');
+    requireEditor(definition.data(), house.data().ownerUid, uid);
+    if (definition.data().ended) throw new HttpsError('failed-precondition', 'Schedule has ended.');
     let revision;
     try { revision = nextRevision(definition.data().revision, request.data?.expectedRevision); }
     catch { throw new HttpsError('aborted', 'Schedule changed elsewhere. Reload before editing.'); }
-    await Promise.all(schedule.memberUids.map(member =>
+    if (schedule) await Promise.all(schedule.memberUids.map(member =>
       checkAssignee(tx, home, member, house.data().ownerUid)));
-    tx.update(task, {
-      schedule, assigneeUid: schedule.memberUids[0], revision,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    const patch = end ? { ended: true, endedAt: FieldValue.serverTimestamp() } :
+      { schedule, assigneeUid: schedule.memberUids[0] };
+    tx.update(task, { ...patch, revision, updatedAt: FieldValue.serverTimestamp() });
     return { choreId, revision, existingOccurrencesPreserved: true };
   });
 });
 
-export const generateRemoteSchedule = onCall(options, async (request) => {
-  const uid = requireSignedIn(request);
-  const home = homeRef(request.data?.householdId);
-  let choreId;
-  try { choreId = requireDocumentId(request.data?.choreId); }
+export const generateRemoteSchedule = onCall(options, request => refillRemoteSchedule(
+  request.data?.householdId, request.data?.choreId, request.data?.expectedRevision,
+  request.data?.fromEpochDay, request.data?.toEpochDay, requireSignedIn(request),
+));
+
+// Also used by the trusted daily job, with the current owner's UID read from
+// Firestore. It must pass the same account, membership and revision checks.
+export async function refillRemoteSchedule(householdId, choreId, expectedRevision, from, to, uid) {
+  if (!uid) throw new HttpsError('unauthenticated', 'Account required.');
+  const home = homeRef(householdId);
+  try { requireDocumentId(choreId); }
   catch { throw new HttpsError('invalid-argument', 'Invalid chore identifier.'); }
-  const from = request.data?.fromEpochDay, to = request.data?.toEpochDay;
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to < from || to - from > 62) {
     throw new HttpsError('invalid-argument', 'Invalid schedule window.');
   }
   const task = home.collection('chores').doc(choreId);
   return getFirestore().runTransaction(async tx => {
+    await requireActiveAccount(tx, getFirestore(), uid);
     const [house, actor, definition] = await Promise.all([
       tx.get(home), tx.get(home.collection('members').doc(uid)), tx.get(task),
     ]);
     requireAuthorisedHousehold(house, actor, uid);
     if (!definition.exists) throw new HttpsError('not-found', 'Chore not found.');
-    if (!Number.isSafeInteger(request.data?.expectedRevision) ||
-        request.data.expectedRevision !== definition.data().revision) {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision !== definition.data().revision) {
       throw new HttpsError('aborted', 'Schedule changed elsewhere.');
     }
+    if (definition.data().ended) throw new HttpsError('failed-precondition', 'Schedule has ended.');
     let schedule, planned;
     try {
       schedule = normalizeRemoteSchedule(definition.data().schedule);
@@ -328,7 +414,7 @@ export const generateRemoteSchedule = onCall(options, async (request) => {
       } else {
         try { validateScheduledEpochDay(row.scheduledEpochDay); }
         catch { throw new HttpsError('invalid-argument', 'Outside the creation window.'); }
-        missing.push({ ref: refs[n], row });
+        missing.push({ row });
       }
     }
     if (!missing.length) return { created: 0, existing: planned.length };
@@ -347,20 +433,65 @@ export const generateRemoteSchedule = onCall(options, async (request) => {
     await Promise.all([...new Set(missing.map(entry => entry.row.assignedUid))]
       .map(member => checkAssignee(tx, home, member, house.data().ownerUid)));
     tx.update(home, { updatedAt: FieldValue.serverTimestamp() });
-    for (const { ref, row } of missing) {
-      tx.create(ref, {
-        definitionId: choreId, ...row, workloadPoints,
-        completed: false, completedByUid: null, completedAt: null, skippedAt: null,
-        revision: 1, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
-      });
-    }
+    insertOccurrences(tx, home, choreId, missing.map(entry => entry.row), workloadPoints);
     return { created: missing.length, existing: planned.length - missing.length };
   });
-});
+}
 
 
-// Owner-confirmed reconciliation is separate from configuring a rule or filling
-// missing dates. It never deletes a document or alters a completed history.
+function validatedEdit(raw, choreId) {
+  if (raw === undefined) return null;
+  const chore = validatedChore(raw?.chore);
+  if (chore.id !== choreId || typeof raw.end !== 'boolean' || (raw.end && raw.schedule != null)) {
+    throw new HttpsError('invalid-argument', 'Invalid definition edit.');
+  }
+  const schedule = raw.schedule == null ? null : readSchedule(raw.schedule);
+  if (schedule) chore.assigneeUid = schedule.memberUids[0];
+  return { chore, end: raw.end, schedule };
+}
+
+async function readWindow(tx, home, choreId, today) {
+  const dates = Array.from({ length: 63 }, (_, i) => today + i);
+  const refs = dates.map(date => home.collection('occurrences').doc(remoteOccurrenceId(choreId, date)));
+  const snapshots = await tx.getAll(...refs);
+  const rows = [];
+  for (let i = 0; i < snapshots.length; i++) {
+    const snapshot = snapshots[i];
+    if (!snapshot.exists) continue;
+    const row = snapshot.data();
+    if (row.definitionId !== choreId || row.scheduledEpochDay !== dates[i] ||
+        !Number.isSafeInteger(row.revision) || row.revision < 1) {
+      throw new HttpsError('failed-precondition', 'Invalid existing occurrence.');
+    }
+    rows.push({ ...row, id: snapshot.id });
+  }
+  return rows;
+}
+
+function scheduleAdjustments(plan, uid) {
+  // An assignment and a points change on the same day form one new revision.
+  const adjustments = new Map();
+  for (const change of [...plan.changes, ...plan.weights]) {
+    const revision = nextRevision(change.revision, change.revision);
+    const updated = adjustments.get(change.id) ?? {
+      revision, scheduleAdjustmentRevision: revision,
+      scheduleAdjustedAt: FieldValue.serverTimestamp(), scheduleAdjustedByUid: uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    if (change.workloadPoints != null) updated.workloadPoints = change.workloadPoints;
+    else if (change.type === 'CANCEL') updated.scheduleCancelledAt = FieldValue.serverTimestamp();
+    else {
+      updated.assignedUid = change.assignedUid;
+      if (change.type === 'RESTORE') updated.scheduleCancelledAt = null;
+    }
+    adjustments.set(change.id, updated);
+  }
+  return adjustments;
+}
+
+// The editor previews the proposed definition and exact existing rows together.
+// Only the owner can opt into modifying those rows. A creator may keep them
+// intact, update their own definition and fill only dates missing from the ledger.
 async function futureReconciliation(request, apply) {
   const uid = requireSignedIn(request);
   const home = homeRef(request.data?.householdId);
@@ -369,85 +500,98 @@ async function futureReconciliation(request, apply) {
   catch { throw new HttpsError('invalid-argument', 'Invalid chore identifier.'); }
   const expectedRevision = request.data?.expectedRevision;
   const expectedDigest = request.data?.previewDigest;
+  const edit = validatedEdit(request.data?.edit, choreId);
+  const applyFuture = !edit || request.data?.applyFuture === true;
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 ||
+      (apply && edit && typeof request.data?.applyFuture !== 'boolean') ||
       (apply && (typeof expectedDigest !== 'string' || !/^[a-f0-9]{64}$/.test(expectedDigest)))) {
     throw new HttpsError('invalid-argument', 'Invalid preview.');
   }
   const task = home.collection('chores').doc(choreId);
   const receipt = apply ? home.collection('operations').doc('future-' + expectedDigest) : null;
+  const intent = createHash('sha256').update(JSON.stringify({ edit, applyFuture })).digest('hex');
   return getFirestore().runTransaction(async tx => {
-    const [house, definition] = await Promise.all([tx.get(home), tx.get(task)]);
-    if (!house.exists || house.data().ownerUid !== uid) {
+    await requireActiveAccount(tx, getFirestore(), uid);
+    const [house, actor, definition] = await Promise.all([
+      tx.get(home), tx.get(home.collection('members').doc(uid)), tx.get(task),
+    ]);
+    requireAuthorisedHousehold(house, actor, uid);
+    const ownerUid = house.data().ownerUid;
+    if ((!edit || (apply && applyFuture)) && ownerUid !== uid) {
       throw new HttpsError('permission-denied', 'Household owner required.');
     }
-    if (house.data().migrationPublishLock != null) {
-      throw new HttpsError('failed-precondition', 'Migration publication is in progress.');
-    }
+    if (!definition.exists) throw new HttpsError('not-found', 'Chore not found.');
+    const old = definition.data();
+    requireEditor(old, ownerUid, uid);
     if (receipt) {
       const previous = await tx.get(receipt);
       if (previous.exists) {
         const stored = previous.data();
         if (stored.type !== 'future-reconciliation' || stored.actorUid !== uid ||
-            stored.choreId !== choreId || stored.expectedRevision !== expectedRevision) {
+            stored.choreId !== choreId || stored.expectedRevision !== expectedRevision ||
+            (stored.intent !== intent && (stored.intent != null || edit))) {
           throw new HttpsError('already-exists', 'Preview identity mismatch.');
         }
         return { ...stored.result, replayed: true };
       }
     }
-    if (!definition.exists) throw new HttpsError('not-found', 'Chore not found.');
-    if (definition.data().revision !== expectedRevision) {
+    if (old.revision !== expectedRevision) {
       throw new HttpsError('aborted', 'Schedule changed. Preview again.');
     }
-    let schedule;
-    try { schedule = normalizeRemoteSchedule(definition.data().schedule); }
-    catch { throw new HttpsError('failed-precondition', 'Save a valid schedule first.'); }
-    await Promise.all(schedule.memberUids.map(member => checkAssignee(tx, home, member, uid)));
-    const today = Math.floor((Date.now() + 9 * 3600000) / 86400000);
-    const dates = Array.from({ length: 62 }, (_, i) => today + i + 1);
-    const refs = dates.map(date => home.collection('occurrences').doc(remoteOccurrenceId(choreId, date)));
-    const snapshots = await tx.getAll(...refs);
-    const rows = [];
-    for (let i = 0; i < snapshots.length; i++) {
-      const snapshot = snapshots[i];
-      if (!snapshot.exists) continue;
-      const row = snapshot.data();
-      if (row.definitionId !== choreId || row.scheduledEpochDay !== dates[i] ||
-          !Number.isSafeInteger(row.revision) || row.revision < 1) {
-        throw new HttpsError('failed-precondition', 'Invalid existing occurrence.');
-      }
-      rows.push({ ...row, id: snapshot.id });
+    if (edit && old.ended) throw new HttpsError('failed-precondition', 'Schedule has ended.');
+    const ending = old.ended || edit?.end;
+    const schedule = ending ? null : edit ? edit.schedule : readSchedule(old.schedule);
+    if (!ending && !schedule && old.schedule) {
+      throw new HttpsError('invalid-argument', 'Explicitly end the schedule or provide a rule.');
     }
-    const plan = planFutureSchedule(schedule, rows, today);
-    const previewDigest = futureScheduleDigest({ uid, householdId: home.id, choreId, expectedRevision, today, schedule }, plan);
+    if (edit && !schedule) {
+      // Ending must work even after a former assignee has left the household.
+      if (ending && edit.chore.assigneeUid !== old.assigneeUid) {
+        throw new HttpsError('invalid-argument', 'Cannot reassign an ended definition.');
+      }
+      if (!ending) await checkAssignee(tx, home, edit.chore.assigneeUid, ownerUid);
+    }
+    if (schedule) await Promise.all(schedule.memberUids.map(member => checkAssignee(tx, home, member, ownerUid)));
+    const today = todayInSeoul();
+    const rows = await readWindow(tx, home, choreId, today);
+    const existing = new Set(rows.map(row => row.scheduledEpochDay));
+    const newDates = edit && schedule ? scheduleWindow(schedule, today, today + 62)
+      .map(row => row.scheduledEpochDay).filter(day => !existing.has(day)) : [];
+    const plan = planFutureSchedule(schedule, ending || schedule ? rows : [], today, edit?.chore.points);
+    const previewDigest = futureScheduleDigest({
+      uid, householdId: home.id, choreId, expectedRevision, today, schedule, edit, newDates,
+    }, plan);
     const result = {
       previewDigest, cancelled: plan.cancelled, reassigned: plan.reassigned,
-      restored: plan.restored, protectedCount: plan.protectedCount,
-      balancedDeferred: plan.balancedDeferred,
+      restored: plan.restored, protectedCount: plan.protectedCount, created: newDates.length,
+      balancedDeferred: plan.balancedDeferred, reweighted: plan.weights.length,
       changes: plan.changes.map(({ date, type }) => ({ date, type })),
     };
     if (!apply) return result;
     if (previewDigest !== expectedDigest) {
       throw new HttpsError('aborted', 'Future occurrences changed. Preview again.');
     }
-    if (!plan.changes.length) return { ...result, replayed: false };
+    if (!edit && !plan.changes.length) return { ...result, replayed: false };
+    const adjustments = applyFuture ? scheduleAdjustments(plan, uid) : new Map();
+    const inserted = newDates.length
+      ? await fillWindow(tx, home, schedule, today, edit.chore.points, ownerUid, existing, adjustments)
+      : [];
     tx.update(home, { updatedAt: FieldValue.serverTimestamp() });
-    for (const change of plan.changes) {
-      const revision = nextRevision(change.revision, change.revision);
-      const updated = {
-        revision, scheduleAdjustmentRevision: revision,
-        scheduleAdjustedAt: FieldValue.serverTimestamp(), scheduleAdjustedByUid: uid,
-        updatedAt: FieldValue.serverTimestamp(),
-      };
-      if (change.type === 'CANCEL') {
-        updated.scheduleCancelledAt = FieldValue.serverTimestamp();
-      } else {
-        updated.assignedUid = change.assignedUid;
-        if (change.type === 'RESTORE') updated.scheduleCancelledAt = null;
-      }
-      tx.update(home.collection('occurrences').doc(change.id), updated);
+    if (edit) {
+      result.revision = nextRevision(old.revision, expectedRevision);
+      const schedulePatch = edit.end ? { ended: true, endedAt: FieldValue.serverTimestamp() } :
+        (schedule ? { schedule } : {});
+      tx.update(task, {
+        ...edit.chore, ...schedulePatch, revision: result.revision,
+        legacyWorkloadPoints: old.legacyWorkloadPoints ?? old.points, updatedAt: FieldValue.serverTimestamp(),
+      });
+      insertOccurrences(tx, home, choreId, inserted, edit.chore.points);
+    }
+    for (const [id, updated] of adjustments) {
+      tx.update(home.collection('occurrences').doc(id), updated);
     }
     tx.create(receipt, {
-      type: 'future-reconciliation', actorUid: uid, choreId, expectedRevision,
+      type: 'future-reconciliation', actorUid: uid, choreId, expectedRevision, intent,
       result, createdAt: FieldValue.serverTimestamp(),
     });
     return { ...result, replayed: false };

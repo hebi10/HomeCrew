@@ -17,23 +17,64 @@ export function normalizeRemoteChore(raw) {
   if (!name || name.length > 120 || category.length > 64 || description.length > 2000 ||
     !Number.isInteger(points) || points < 1 || points > 5 || !assigneeUid ||
     assigneeUid.length > 128 || assigneeUid.includes('/')) throw new Error('invalid-chore');
-  return { id, name, category, description, points, assigneeUid };
+  const chore = { id, name, category, description, points, assigneeUid };
+  // Older clients omit the clock entirely. Never erase a previously saved time
+  // when processing their requests.
+  if (raw.scheduledTime !== undefined) {
+    if (typeof raw.scheduledTime !== 'string' || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(raw.scheduledTime)) {
+      throw new Error('invalid-time');
+    }
+    chore.scheduledTime = raw.scheduledTime;
+  }
+  return chore;
 }
 
 export function nextRevision(current, expected) {
-  if (!Number.isSafeInteger(current) || current < 1 ||
+  if (!Number.isSafeInteger(current) || current < 1 || current >= Number.MAX_SAFE_INTEGER ||
     !Number.isSafeInteger(expected) || expected < 1) throw new Error('invalid-revision');
   if (current !== expected) throw new Error('revision-conflict');
   return current + 1;
 }
 
-export function mutationDigest(householdId, uid, requestId, targetId, completed) {
+export function canEditDefinition(definition, ownerUid, uid) {
+  return uid === ownerUid || uid === definition.creatorUid;
+}
+
+export function normalizeSkipReason(raw, skipped) {
+  if (raw == null) return null;
+  if (typeof raw !== 'string' || raw.length > 120 || (!skipped && raw.trim())) {
+    throw new Error('invalid-skip-reason');
+  }
+  return raw.trim() || null;
+}
+
+// A successful transition may never replace another member's attribution.
+// Callers check membership and the observed revision in the same transaction.
+export function transitionProblem(row, type, enabled, uid, ownerUid) {
+  const invalid = 'failed-precondition';
+  if (row.scheduleCancelledAt != null || typeof row.completed !== 'boolean' ||
+      typeof enabled !== 'boolean' ||
+      (!row.completed && (row.completedAt != null || row.completedByUid != null))) return invalid;
+  if (type === 'skip') {
+    if (row.completed || (row.skippedAt != null) === enabled) return invalid;
+    return uid === ownerUid || uid === row.assignedUid ? null : 'permission-denied';
+  }
+  if (type !== 'completion' || row.skippedAt != null || row.completed === enabled) return invalid;
+  if (!enabled && uid !== ownerUid && uid !== row.completedByUid) return 'permission-denied';
+  return null;
+}
+
+export function mutationDigest(householdId, uid, requestId, targetId, completed, expectedRevision) {
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{20,72}$/.test(requestId)) {
     throw new Error('invalid-mutation-id');
   }
   return createHash('sha256').update(JSON.stringify({
-    householdId, uid, requestId, targetId, completed,
+    householdId, uid, requestId, targetId, completed, expectedRevision,
   })).digest('hex');
+}
+
+export function skipDigest(householdId, uid, requestId, targetId, skipped, reason, expectedRevision) {
+  return mutationDigest(householdId, uid, requestId, targetId, { type: 'skip', skipped, reason }, expectedRevision);
 }
 
 export function remoteOccurrenceId(choreId, scheduledEpochDay) {

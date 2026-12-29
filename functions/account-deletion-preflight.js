@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getFirestore } from 'firebase-admin/firestore';
 import { validMemberUid } from './membership-core.js';
+import { requireActiveAccount } from './account-deletion-guard.js';
 
 const options = { region: 'asia-northeast3', timeoutSeconds: 30, maxInstances: 5 };
 const MAX_HOMES = 50;
@@ -17,8 +18,10 @@ export const getAccountDeletionPreflight = onCall(options, async request => {
   const user = db.collection('users').doc(uid);
   const rateKey = createHash('sha256').update(uid).digest('hex');
   return db.runTransaction(async tx => {
+    await requireActiveAccount(tx, db, uid);
     const [owned, joined, indexed, profiles, stages, createdInvites, acceptedInvites,
-      createdTasks, assignedTasks, scheduledTasks, assignedRows, completedRows, operations,
+      createdTasks, assignedTasks, scheduledTasks, assignedRows, completedRows, skippedRows, adjustedRows,
+      operations, migrationDefaults, migrationParticipants, memberStages,
       userDoc, ...rates] = await Promise.all([
       tx.get(homes.where('ownerUid', '==', uid).limit(MAX_HOMES + 1)),
       tx.get(db.collectionGroup('members').where('uid', '==', uid).limit(MAX_HOMES + 1)),
@@ -32,7 +35,12 @@ export const getAccountDeletionPreflight = onCall(options, async request => {
       tx.get(db.collectionGroup('chores').where('schedule.memberUids', 'array-contains', uid).limit(1)),
       tx.get(db.collectionGroup('occurrences').where('assignedUid', '==', uid).limit(1)),
       tx.get(db.collectionGroup('occurrences').where('completedByUid', '==', uid).limit(1)),
+      tx.get(db.collectionGroup('occurrences').where('skippedByUid', '==', uid).limit(1)),
+      tx.get(db.collectionGroup('occurrences').where('scheduleAdjustedByUid', '==', uid).limit(1)),
       tx.get(db.collectionGroup('operations').where('actorUid', '==', uid).limit(1)),
+      tx.get(db.collectionGroup('operations').where('defaultMemberUid', '==', uid).limit(1)),
+      tx.get(db.collectionGroup('operations').where('memberUids', 'array-contains', uid).limit(1)),
+      tx.get(db.collectionGroup('migrationStaging').where('header.memberUids', 'array-contains', uid).limit(1)),
       tx.get(user),
       ...['create','accept','house-create'].map(action => tx.get(db.collection('inviteRateLimits').doc(action + '-' + rateKey))),
     ]);
@@ -73,11 +81,11 @@ export const getAccountDeletionPreflight = onCall(options, async request => {
     return {
       spaces: spaces.sort((a,b) => a.householdId < b.householdId ? -1 : 1),
       ownerCount: ownedIds.size, memberCount: memberIds.size, indexIssues, lockedSpaces,
-      hasProfiles: has(profiles), hasMigrationStage: has(stages),
+      hasProfiles: has(profiles), hasMigrationStage: has(stages) || has(memberStages),
       hasInvites: has(createdInvites) || has(acceptedInvites),
       hasTaskReferences: has(createdTasks) || has(assignedTasks) || has(scheduledTasks),
-      hasOccurrenceReferences: has(assignedRows) || has(completedRows),
-      hasOperationReferences: has(operations),
+      hasOccurrenceReferences: has(assignedRows) || has(completedRows) || has(skippedRows) || has(adjustedRows),
+      hasOperationReferences: has(operations) || has(migrationDefaults) || has(migrationParticipants),
       hasAccountMetadata: userDoc.exists || rates.some(doc => doc.exists),
       // Nested operation payloads, private chunks and retained backups may
       // contain references not represented by these bounded lookups.
