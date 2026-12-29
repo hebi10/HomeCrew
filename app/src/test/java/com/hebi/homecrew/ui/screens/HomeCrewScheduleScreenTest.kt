@@ -10,6 +10,24 @@ class HomeCrewScheduleScreenTest {
     private val today = LocalDate.of(2026, 11, 11)
 
     @Test
+    fun weekKeepsSelectedWeekendAndHouseholdScopeSeparate() {
+        val saturday = LocalDate.of(2026, 12, 12)
+        val a = DemoChore("a", ChoreDefinition("a", "설거지", "주방", "나", "매일", 2, "20:00"), saturday)
+        val b = a.copy(id = "b", definition = a.definition.copy(id = "b", owner = "민지"))
+        val days = scheduleWeek(saturday)
+        assertEquals(saturday.minusDays(5), days.first())
+        assertEquals(saturday.plusDays(1), days.last())
+        assertEquals(days, scheduleWeek(saturday.plusDays(1)))
+        assertEquals(7, days.distinct().size)
+        val household = listOf(a, b, b.copy(id = "c", completed = true))
+        assertEquals(ScheduleDaySummary(3, 1), scheduleDaySummaries(household)[saturday])
+        assertEquals("1개 남음", remainingLabel(household.filter { it.definition.owner == "나" }))
+        assertEquals("남은 할 일 없음", remainingLabel(listOf(a.copy(skippedAtEpochMillis = 1L))))
+        assertEquals("모두 완료", remainingLabel(listOf(a.copy(completed = true))))
+        assertEquals("오늘 배정 없음", remainingLabel(emptyList()))
+    }
+
+    @Test
     fun panesRespectNarrowWindowsAndLargeType() {
         assertFalse(useSchedulePanes(412f, 1f, CalendarMode.WEEK))
         assertTrue(useSchedulePanes(740f, 1f, CalendarMode.WEEK))
