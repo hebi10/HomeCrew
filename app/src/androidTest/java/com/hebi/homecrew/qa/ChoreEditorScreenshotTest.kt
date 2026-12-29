@@ -252,7 +252,11 @@ class ChoreEditorScreenshotTest {
         val selectedWeekly = device.wait(
             Until.findObject(By.desc("선택됨: 반복 방식 매주")), 8_000
         )
-        requireNotNull(selectedWeekly) { "주간 반복 선택이 적용되지 않았습니다." }
+        if (selectedWeekly == null) {
+            screenshot("error-1d-weekly")
+            device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-weekly.xml"))
+            error("주간 반복 선택이 적용되지 않았습니다.")
+        }
         val weekdays = listOf("월", "화", "수", "목", "금", "토", "일")
         val bounds = weekdayBounds(weekdays)
         val rowSizes = bounds.groupingBy { it.centerY() }.eachCount().values.toList()

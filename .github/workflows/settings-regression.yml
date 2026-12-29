@@ -74,6 +74,8 @@ jobs:
               cases.append({"label": "editor-dark", "font": "1.0", "night": "yes",
                   "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
           if "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewRoomRepositoryTest.kt" in paths:
+              cases.append({"label": "protect-one-time", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#pastOneTimeSaveCannotDropPendingWork"})
+              cases.append({"label": "preserve-rotation", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#editingOnSecondTurnKeepsPreviewAndRotation"})
               cases.append({"label": "repeat-first-date", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#recyclingSkipsWednesdayAndKeepsHistoryAfterReopen"})
               cases.append({"label": "repeat-end-restore", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewRoomRepositoryTest#endedRuleSurvivesRestoreWithoutRemovingSkippedOrCompletedDays"})
           if (prefix + "HomeCrewSharedAdditionalScreensInstrumentedTest.kt" in paths or
@@ -104,6 +106,7 @@ jobs:
               cases.append({"label": "first-install-solo", "font": "1.0", "firstInstall": "solo", "test": test})
           if paths & {prefix + "ChoreEditorScreenshotTest.kt",
                       "app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreEditorScreens.kt"}:
+              cases.append({"label": "weekly-android16", "api": 36, "font": "1.0", "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
               cases.append({"label": "repeat-large-font", "font": "1.6", "test": "com.hebi.homecrew.qa.ChoreEditorScreenshotTest#captureFourChorePagesAndValidation"})
           local_backup_test = "app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewLocalBackupTest.kt"
           if local_backup_test in paths:
@@ -130,7 +133,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.scope.outputs.cases) }}
-    name: API35 ${{ matrix.label }}
+    name: API${{ matrix.api || 35 }} ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -174,7 +177,7 @@ jobs:
           CAPTURE_DESIGN_TABS: ${{ matrix.label == 'design-main-tabs' }}
           FIRST_INSTALL_MODE: ${{ matrix.firstInstall || '' }}
         with:
-          api-level: 35
+          api-level: ${{ matrix.api || 35 }}
           arch: x86_64
           target: google_apis
           profile: ${{ matrix.profile || 'pixel_6' }}
