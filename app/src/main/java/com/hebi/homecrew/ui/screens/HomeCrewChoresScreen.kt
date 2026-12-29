@@ -76,7 +76,8 @@ fun HomeCrewChoresScreen(
     definitions: List<ChoreDefinition> = chores.map { it.definition }.distinctBy { it.id },
     members: List<String> = listOf("나", "지민"),
     onDataManagement: () -> Unit = {},
-    openOverdueRequest: Int = 0
+    openOverdueRequest: Int = 0,
+    managementLabel: String = "데이터 백업·복원"
 ) {
     val palette = LocalHomeCrewColors.current
     val focus = LocalFocusManager.current
@@ -239,7 +240,7 @@ fun HomeCrewChoresScreen(
         }
         item {
             HomeCrewSecondaryButton(
-                text = "데이터 백업·복원",
+                text = managementLabel,
                 onClick = onDataManagement,
                 modifier = Modifier.fillMaxWidth()
             )

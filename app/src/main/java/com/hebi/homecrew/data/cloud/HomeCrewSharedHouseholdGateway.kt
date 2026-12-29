@@ -70,6 +70,8 @@ internal interface HomeCrewSharedHouseholdGateway {
     suspend fun changeMembership(householdId: String, memberUid: String, action: SharedMembershipAction, expectedRosterDigest: String)
     suspend fun list(): List<SharedHouseholdSummary>
     suspend fun create(request: SharedHouseholdCreateRequest): String
+    suspend fun renameHousehold(householdId: String, expectedName: String, name: String): Unit =
+        error("Server name update unavailable")
     suspend fun invite(householdId: String): HomeCrewCloudInvite
     // Remain source-compatible with older test gateways. No production path may join directly.
     suspend fun join(code: String): String = error("Owner approval required")

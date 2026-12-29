@@ -385,7 +385,7 @@ fun HomeCrewChoreFormScreen(
                     }
                 }
                 Text(
-                    "미리보기는 현재 기기의 향후 62일 회차 생성 범위를 기준으로 합니다.",
+                    if (LocalInSharedHome.current) "다음 62일의 예상 일정입니다. 실제 배정은 저장할 때 다시 확인해요." else "미리보기는 현재 기기의 향후 62일 회차 생성 범위를 기준으로 합니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.muted
                 )
@@ -724,7 +724,7 @@ fun HomeCrewAssignmentScreen(
         }
         if (choice == ChoreAssignmentMode.BALANCED) {
             Text(
-                "업무량은 이 기기에 저장된 집안일의 예상 점수로 계산합니다.",
+                if (LocalInSharedHome.current) "공동 집에 배정된 주간 점수로 계산해요. 순번과 균형은 저장할 때 확정돼요." else "업무량은 이 기기에 저장된 집안일의 예상 점수로 계산합니다.",
                 color = palette.muted, style = MaterialTheme.typography.bodySmall
             )
         }

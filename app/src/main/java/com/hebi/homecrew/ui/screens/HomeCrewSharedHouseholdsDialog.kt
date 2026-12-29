@@ -317,7 +317,19 @@ private fun SharedHouseholdsContent(
                                         Text("구성원 관리")
                                     }
                                     if (detail.isOwner) {
-                                        TextButton(enabled = !busy, onClick = { selectedMigrationHome = detail },
+                                        var newName by remember(detail.id, detail.name) { mutableStateOf(detail.name) }
+                                        OutlinedTextField(value = newName, enabled = !busy, singleLine = true,
+                                            onValueChange = { if (it.length <= 80) newName = it },
+                                            label = { Text("공동 집 이름") }, modifier = Modifier.fillMaxWidth())
+                                        TextButton(enabled = !busy && newName.isNotBlank() && newName.trim() != detail.name,
+                                            onClick = {
+                                                runAction {
+                                                    gateway.renameHousehold(detail.id, detail.name, newName.trim())
+                                                    refresh()
+                                                    message = "집 이름을 바꿨어요."
+                                                }
+                                            }) { Text("집 이름 저장") }
+                                        if (onSelectHousehold == null) TextButton(enabled = !busy, onClick = { selectedMigrationHome = detail },
                                             modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
                                             Text("대용량 이전 관리")
                                         }

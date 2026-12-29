@@ -21,6 +21,7 @@ internal fun homeCrewSharedHouseholdGateway(
             app.options.projectId,
             context.getString(R.string.homecrew_shared_households_preview_project)
         )) return null
+    FriendsIntegrity.install(app)
     val auth = FirebaseAuth.getInstance(app)
     if (auth.currentUser?.uid != accountUid) return null
     return FirebaseSharedHouseholdGateway(
@@ -58,7 +59,7 @@ private class FirebaseSharedHouseholdGateway(
 
     private suspend fun memberCall(name: String, payload: Map<String, Any>): Map<*, *> {
         verifySession()
-        val result = functions.getHttpsCallable(name).call(payload).await().data as? Map<*, *>
+        val result = functions.sharedCall(name, payload) as? Map<*, *>
             ?: error("Invalid membership response")
         verifySession()
         return result
@@ -148,6 +149,13 @@ private class FirebaseSharedHouseholdGateway(
         verifySession()
         return (response["householdId"] as? String)?.also(::requireValidCloudId)
             ?: error("Missing household")
+    }
+
+    override suspend fun renameHousehold(householdId: String, expectedName: String, name: String) {
+        requireValidCloudId(householdId)
+        val response = memberCall("renameSharedHousehold", mapOf("householdId" to householdId,
+            "expectedName" to expectedName, "name" to normalizeCloudHouseholdName(name)))
+        check(response["householdId"] == householdId)
     }
 
     override suspend fun invite(householdId: String): HomeCrewCloudInvite {

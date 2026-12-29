@@ -106,61 +106,69 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { recoveryAttempt++ }) { Text("복구 다시 시도") }
                         } else CircularProgressIndicator()
                     }
-                } else if (household == null) {
-                    HomeCrewSetupFlow(
-                        onFinished = { setup ->
-                            try {
-                                household = memberCoordinator.createInitialSetup(setup)
-                            } catch (_: LocalSetupAlreadyExists) {
-                                reloadHousehold()
-                            } catch (_: LocalInitialSetupRecoveryRequired) {
-                                reloadHousehold()
-                            }
-                        },
-                        onRestoreBackup = { backup ->
-                            try {
-                                household = memberCoordinator.restoreInitialBackup(backup, LocalDate.now())
-                            } catch (_: LocalSetupAlreadyExists) {
-                                reloadHousehold()
-                            } catch (_: LocalInitialSetupRecoveryRequired) {
-                                reloadHousehold()
-                            }
-                        }
-                    )
-                } else {
-                    CompositionLocalProvider(LocalPlayUpdates provides playUpdates) {
-                        HomeCrewMainScreens(
-                            themeMode = selectedTheme,
-                            onThemeModeChange = { mode ->
-                                selectedTheme = mode
-                                themePreferences.edit().putString("theme_mode", mode.name).apply()
+                } else com.hebi.homecrew.ui.screens.HomeCrewSpaces(
+                    themeMode = selectedTheme,
+                    onThemeModeChange = { mode ->
+                        selectedTheme = mode
+                        themePreferences.edit().putString("theme_mode", mode.name).apply()
+                    }
+                ) {
+                    if (household == null) {
+                        HomeCrewSetupFlow(
+                            onFinished = { setup ->
+                                try {
+                                    household = memberCoordinator.createInitialSetup(setup)
+                                } catch (_: LocalSetupAlreadyExists) {
+                                    reloadHousehold()
+                                } catch (_: LocalInitialSetupRecoveryRequired) {
+                                    reloadHousehold()
+                                }
                             },
-                            householdSetup = household,
-                            onHouseholdChange = { changed ->
-                                if (changingMember || !ready) false
-                                else localStore.save(changed).also { saved -> if (saved) household = changed }
-                            },
-                            onLocalMemberChange = { member, replacement ->
-                                if (changingMember || !ready) "다른 저장 작업을 확인해 주세요."
-                                else {
-                                    changingMember = true
-                                    try {
-                                        household = memberCoordinator.change(checkNotNull(household), member, replacement)
-                                        null
-                                    } catch (error: LocalMemberChangeRejected) {
-                                        error.userMessage
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (_: Exception) {
-                                        // A Room commit may already have happened. Re-enter the
-                                        // fail-closed recovery screen before exposing the old setup.
-                                        ready = false
-                                        recoveryAttempt++
-                                        "저장 상태를 다시 확인합니다."
-                                    } finally { changingMember = false }
+                            onRestoreBackup = { backup ->
+                                try {
+                                    household = memberCoordinator.restoreInitialBackup(backup, LocalDate.now())
+                                } catch (_: LocalSetupAlreadyExists) {
+                                    reloadHousehold()
+                                } catch (_: LocalInitialSetupRecoveryRequired) {
+                                    reloadHousehold()
                                 }
                             }
                         )
+                    } else {
+                        CompositionLocalProvider(LocalPlayUpdates provides playUpdates) {
+                            HomeCrewMainScreens(
+                                themeMode = selectedTheme,
+                                onThemeModeChange = { mode ->
+                                    selectedTheme = mode
+                                    themePreferences.edit().putString("theme_mode", mode.name).apply()
+                                },
+                                householdSetup = household,
+                                onHouseholdChange = { changed ->
+                                    if (changingMember || !ready) false
+                                    else localStore.save(changed).also { saved -> if (saved) household = changed }
+                                },
+                                onLocalMemberChange = { member, replacement ->
+                                    if (changingMember || !ready) "다른 저장 작업을 확인해 주세요."
+                                    else {
+                                        changingMember = true
+                                        try {
+                                            household = memberCoordinator.change(checkNotNull(household), member, replacement)
+                                            null
+                                        } catch (error: LocalMemberChangeRejected) {
+                                            error.userMessage
+                                        } catch (error: CancellationException) {
+                                            throw error
+                                        } catch (_: Exception) {
+                                            // A Room commit may already have happened. Re-enter the
+                                            // fail-closed recovery screen before exposing the old setup.
+                                            ready = false
+                                            recoveryAttempt++
+                                            "저장 상태를 다시 확인합니다."
+                                        } finally { changingMember = false }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }

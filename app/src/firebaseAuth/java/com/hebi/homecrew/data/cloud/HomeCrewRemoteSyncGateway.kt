@@ -530,8 +530,7 @@ internal class HomeCrewRemoteSyncGateway(
 
     private suspend fun call(name: String, data: Map<String, Any>, timeoutSeconds: Long = 60L): Map<*, *> {
         val expectedUid = requireUid()
-        val result = functions.getHttpsCallable(name)
-            .withTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS).call(data).await().data
+        val result = functions.sharedCall(name, data, timeoutSeconds)
         check(auth.currentUser?.uid == expectedUid) {
             "Firebase account changed during cloud operation"
         }

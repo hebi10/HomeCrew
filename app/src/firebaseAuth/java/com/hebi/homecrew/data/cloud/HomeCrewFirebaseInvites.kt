@@ -85,7 +85,7 @@ internal class HomeCrewFirebaseInvites(
         arguments: Map<String, String>
     ): Map<*, *> {
         val userId = requireNotNull(auth.currentUser?.uid)
-        val value = functions.getHttpsCallable(name).call(arguments).await().data
+        val value = functions.sharedCall(name, arguments)
         check(auth.currentUser?.uid == userId) { "Account changed" }
         return value as? Map<*, *> ?: error("Malformed cloud response")
     }
