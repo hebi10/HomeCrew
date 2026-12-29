@@ -1,22 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedOperation } from '../friends-core.js';
+import { allowedOperation } from '../shared-api-core.js';
 
-const env = { GCLOUD_PROJECT: 'homecrew-friends', FRIENDS_ANDROID_APP_ID: 'friends-android', FRIENDS_ENABLED: 'true' };
+const env = { GCLOUD_PROJECT: 'homecrew-1b14b', HOMECREW_ANDROID_APP_ID: 'homecrew-android', HOMECREW_SHARING_ENABLED: 'true' };
 const request = {
-  app: { appId: 'friends-android' },
+  app: { appId: 'homecrew-android' },
   auth: { uid: 'member', token: { firebase: { sign_in_provider: 'google.com' } } },
   data: { operation: 'createSharedHousehold', payload: {} },
 };
 
-test('Friends requires the intended deployment, Google identity and exact verified app', () => {
+test('HomeCrew requires the intended deployment, Google identity and exact verified app', () => {
   assert.equal(allowedOperation(request, env), 'createSharedHousehold');
   for (const change of [{ app: null }, { app: { appId: 'other' } }, { auth: null },
     { auth: { uid: 'x', token: { firebase: { sign_in_provider: 'password' } } } }]) {
     assert.equal(allowedOperation({ ...request, ...change }, env), null);
   }
-  for (const change of [{ GCLOUD_PROJECT: 'homecrew-1b14b' }, { FRIENDS_ENABLED: 'false' },
-    { FRIENDS_ANDROID_APP_ID: '' }, { GOOGLE_CLOUD_PROJECT: 'other' }]) {
+  for (const change of [{ GCLOUD_PROJECT: 'another-project' }, { HOMECREW_SHARING_ENABLED: 'false' },
+    { HOMECREW_ANDROID_APP_ID: '' }, { GOOGLE_CLOUD_PROJECT: 'other' }]) {
     assert.equal(allowedOperation(request, { ...env, ...change }), null);
   }
 });

@@ -17,7 +17,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.FirebaseApp
 import com.hebi.homecrew.data.cloud.sharedCall
-import com.hebi.homecrew.data.cloud.FriendsIntegrity
+import com.hebi.homecrew.data.cloud.HomeCrewIntegrity
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -283,7 +283,7 @@ private object FirebaseGoogleSignIn : GoogleSignIn {
     private fun firebaseAuth(context: Context): FirebaseAuth? =
         FirebaseApp.getApps(context)
             .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
-            ?.let { FriendsIntegrity.install(it); FirebaseAuth.getInstance(it) }
+            ?.let { HomeCrewIntegrity.install(it); FirebaseAuth.getInstance(it) }
 
     // The Google Services plugin omits this resource if the local JSON lacks a web OAuth client.
     @SuppressLint("DiscouragedApi")

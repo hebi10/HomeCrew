@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runFriendsRefill } from '../refill.js';
+import { runSharedRefill } from '../refill.js';
 
 const atMidnight = Date.UTC(2026, 11, 29, 15, 5); // Dec 30, 00:05 Seoul
 const today = Date.UTC(2026, 11, 30) / 86400000;
@@ -39,8 +39,9 @@ function fixture(chores, members = [], homes = [home]) {
       };
     },
   };
-  state.run = (overrides = {}) => runFriendsRefill({
-    db, projectIds: ['homecrew-friends'], now: () => atMidnight,
+  state.run = (overrides = {}) => runSharedRefill({
+    db, projectIds: ['homecrew-1b14b'], now: () => atMidnight,
+    env: { HOMECREW_SHARING_ENABLED: 'true' },
     scheduleTime: new Date(atMidnight).toISOString(),
     refill: async (...args) => { state.calls.push(args); return { created: 1, existing: 62 }; },
     ...overrides,
@@ -50,12 +51,28 @@ function fixture(chores, members = [], homes = [home]) {
 
 test('wrong, absent, conflicting project IDs and delayed jobs do not touch Firestore', async () => {
   const f = fixture([chore('a')]);
-  for (const ids of [[], [undefined], ['other'], ['homecrew-friends', 'other']]) {
+  for (const ids of [[], [undefined], ['other'], ['homecrew-1b14b', 'other']]) {
     await f.run({ projectIds: ids });
   }
   await f.run({ scheduleTime: new Date(atMidnight - 86400000).toISOString() });
   assert.equal(f.job, null);
   assert.deepEqual(f.reads, []);
+});
+
+test('explicit sharing opt-in is mandatory and emulator settings always veto the job', async () => {
+  const f = fixture([chore('a')]);
+  for (const value of [undefined, '', 'false', 'TRUE', '1', true]) {
+    await f.run({ env: { HOMECREW_SHARING_ENABLED: value } });
+  }
+  for (const setting of [
+    'FUNCTIONS_EMULATOR', 'FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST',
+    'FIREBASE_EMULATOR_HUB', 'PUBSUB_EMULATOR_HOST', 'FIREBASE_DATABASE_EMULATOR_HOST',
+  ]) {
+    await f.run({ env: { HOMECREW_SHARING_ENABLED: 'true', [setting]: 'true' } });
+  }
+  assert.equal(f.job, null);
+  assert.deepEqual(f.reads, []);
+  assert.deepEqual(f.calls, []);
 });
 
 test('one 63-day Seoul window, owner identity, same-day deduplication and lease exclusion', async () => {

@@ -12,35 +12,30 @@ if (hasFirebaseConfig) {
     apply(plugin = "com.google.gms.google-services")
 }
 
-// An isolated QA install must never share the Play package or point to its backend.
-val friendsTest = providers.gradleProperty("homecrewFriendsTest").orNull == "true"
-if (friendsTest) {
-    val expected = providers.gradleProperty("homecrewSharedHouseholdsPreviewProject").orNull.orEmpty()
-    require(providers.gradleProperty("homecrewSharedHouseholdsPreview").orNull == "true" &&
-        expected.matches(Regex("[a-z][a-z0-9-]{4,29}")) && expected != "homecrew-1b14b") {
-        "Friends QA requires an explicit non-production preview project"
+// One Android application and one Firebase project. Only PR CI may supply a synthetic,
+// non-networked OAuth fixture. Reject any build-type overlay before resource generation.
+val homeCrewProject = "homecrew-1b14b"
+val syntheticProject = "demo-homecrew-shared-ci"
+val configuredProject = if (hasFirebaseConfig) {
+    require(listOf("src/debug", "src/release", "src/main", "debug", "release", "src").none {
+        file("$it/google-services.json").exists()
+    }) { "Firebase configuration must come from app/google-services.json" }
+    val config = JsonSlurper().parse(file("google-services.json")) as Map<*, *>
+    val project = (config["project_info"] as Map<*, *>)["project_id"] as String
+    val match = (config["client"] as List<*>).filterIsInstance<Map<*, *>>().singleOrNull {
+        val info = it["client_info"] as? Map<*, *>
+        (info?.get("android_client_info") as? Map<*, *>)?.get("package_name") == "com.hebi.homecrew"
     }
-    val config = layout.projectDirectory.file("google-services.json").asFile
-    val validClient = runCatching {
-        val json = JsonSlurper().parse(config) as Map<*, *>
-        val project = json["project_info"] as Map<*, *>
-        val client = (json["client"] as List<*>).map { it as Map<*, *> }.single {
-            val info = it["client_info"] as Map<*, *>
-            val android = info["android_client_info"] as Map<*, *>
-            android["package_name"] == "com.hebi.homecrew.friends"
-        }
-        val oauth = (client["oauth_client"] as List<*>).map { it as Map<*, *> }
-        project["project_id"] == expected &&
-            oauth.any { it["client_type"] == 3 && !(it["client_id"] as? String).isNullOrBlank() } &&
-            oauth.any { it["client_type"] == 1 &&
-                (it["android_info"] as? Map<*, *>)?.get("package_name") == "com.hebi.homecrew.friends" }
-    }.getOrDefault(false)
-    require(validClient && !file("src/debug/google-services.json").exists() &&
-        !file("debug/google-services.json").exists() && !file("src/google-services.json").exists()) {
-        "Friends QA needs a matching isolated Android and Web OAuth configuration in app/google-services.json"
-    }
+    require(match != null && (project == homeCrewProject || (
+        project == syntheticProject && providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" &&
+            providers.environmentVariable("GITHUB_EVENT_NAME").orNull == "pull_request"
+    ))) { "HomeCrew Firebase application mismatch" }
+    project
+} else null
+val sharingEnabled = configuredProject == homeCrewProject
+if (configuredProject == syntheticProject) {
     tasks.configureEach {
-        if (name == "preReleaseBuild") doFirst { error("Friends QA is debug-only") }
+        if (name == "preReleaseBuild") doFirst { error("Synthetic configuration is debug-only") }
     }
 }
 
@@ -69,10 +64,6 @@ android {
         }
     }
 
-    if (friendsTest) {
-        sourceSets.named("debug") { res.srcDir("src/friendsTest/res") }
-    }
-
     defaultConfig {
         applicationId = "com.hebi.homecrew"
         minSdk = 26
@@ -80,8 +71,8 @@ android {
         versionCode = releaseVersionCode
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        resValue("bool", "homecrew_shared_households_preview", "false")
-        resValue("string", "homecrew_shared_households_preview_project", "")
+        resValue("bool", "homecrew_shared_households_preview", sharingEnabled.toString())
+        resValue("string", "homecrew_shared_households_preview_project", if (sharingEnabled) homeCrewProject else "")
     }
 
     signingConfigs {
@@ -96,20 +87,6 @@ android {
     }
 
     buildTypes {
-        debug {
-            if (friendsTest) applicationIdSuffix = ".friends"
-            resValue(
-                "bool",
-                "homecrew_shared_households_preview",
-                (providers.gradleProperty("homecrewSharedHouseholdsPreview").orNull == "true").toString()
-            )
-            val previewProject = providers.gradleProperty("homecrewSharedHouseholdsPreviewProject")
-                .orNull.orEmpty()
-            require(previewProject.isEmpty() || previewProject.matches(Regex("[a-z][a-z0-9-]{4,29}"))) {
-                "Invalid shared household preview project ID"
-            }
-            resValue("string", "homecrew_shared_households_preview_project", previewProject)
-        }
         release {
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("existingRelease")
             isMinifyEnabled = true

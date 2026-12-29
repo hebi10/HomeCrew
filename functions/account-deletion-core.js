@@ -1,8 +1,10 @@
 import { validMemberUid } from './membership-core.js';
 
-export function deletionEnabled(project, allowed) {
-  return typeof project === 'string' && /^[a-z][a-z0-9-]{4,29}$/.test(project) &&
-    project !== 'homecrew-1b14b' && project === allowed;
+export function deletionEnabled(project, env) {
+  return project === 'homecrew-1b14b' &&
+    (env?.GCLOUD_PROJECT === undefined || env.GCLOUD_PROJECT === project) &&
+    env?.HOMECREW_ACCOUNT_DELETION_ENABLED === 'true' &&
+    env?.HOMECREW_SHARING_ENABLED === 'true';
 }
 
 export function freshConsent(uid, token, data, now) {

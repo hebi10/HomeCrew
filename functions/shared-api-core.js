@@ -1,4 +1,4 @@
-// The Friends project publishes only this allowlist. Admin jobs and migration never enter it.
+// The HomeCrew project publishes only this allowlist. Admin jobs and migration never enter it.
 const operations = new Set([
   'createSharedHousehold', 'renameSharedHousehold', 'createHouseholdInvite', 'previewHouseholdInvite',
   'requestHouseholdJoin', 'listHouseholdInvites', 'resolveHouseholdInvite', 'getHouseholdRoster',
@@ -8,10 +8,10 @@ const operations = new Set([
 ]);
 
 export function allowedOperation(request, env) {
-  if (env.GCLOUD_PROJECT !== 'homecrew-friends' ||
+  if (env.GCLOUD_PROJECT !== 'homecrew-1b14b' ||
       (env.GOOGLE_CLOUD_PROJECT && env.GOOGLE_CLOUD_PROJECT !== env.GCLOUD_PROJECT) ||
-      env.FRIENDS_ENABLED !== 'true' || !env.FRIENDS_ANDROID_APP_ID ||
-      request.app?.appId !== env.FRIENDS_ANDROID_APP_ID ||
+      env.HOMECREW_SHARING_ENABLED !== 'true' || !env.HOMECREW_ANDROID_APP_ID ||
+      request.app?.appId !== env.HOMECREW_ANDROID_APP_ID ||
       !request.auth?.uid || request.auth.token?.firebase?.sign_in_provider !== 'google.com') return null;
   const { operation, payload } = request.data ?? {};
   if (!operations.has(operation) || !payload || typeof payload !== 'object' || Array.isArray(payload)) return null;

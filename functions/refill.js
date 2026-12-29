@@ -7,7 +7,13 @@ import { normalizeRemoteSchedule, scheduleWindow } from './recurrence-core.js';
 import { requireDocumentId } from './sync-core.js';
 import { refillRemoteSchedule } from './sync.js';
 
-const PROJECT = 'homecrew-friends';
+const PROJECT = 'homecrew-1b14b';
+function sharingEnabled(env) {
+  return env.HOMECREW_SHARING_ENABLED === 'true' &&
+    !env.FUNCTIONS_EMULATOR && !env.FIRESTORE_EMULATOR_HOST && !env.FIREBASE_AUTH_EMULATOR_HOST &&
+    !env.FIREBASE_EMULATOR_HUB && !env.PUBSUB_EMULATOR_HOST && !env.FIREBASE_DATABASE_EMULATOR_HOST;
+}
+
 const DAY = 86400000;
 const seoulDay = ms => Math.floor((ms + 9 * 3600000) / DAY);
 const MAX_HOMES = 32, MAX_DEFINITIONS = 128, BUDGET = 64;
@@ -59,13 +65,16 @@ function activeSchedule(homeId, doc, today) {
 // The private job document stores only a lease and the last visited document
 // IDs. There is no per-occurrence job state. The shared transaction rechecks
 // the actor, membership, migration lock and revision and never replaces rows.
-export async function runFriendsRefill({ db, projectIds, scheduleTime, now = Date.now, refill = refillRemoteSchedule }) {
+export async function runSharedRefill({
+  db, projectIds, scheduleTime, env = process.env, now = Date.now, refill = refillRemoteSchedule,
+}) {
+  if (!sharingEnabled(env)) return { skipped: true };
   const ids = projectIds.filter(Boolean);
   const start = now(), today = seoulDay(start);
   if (!ids.length || ids.some(id => id !== PROJECT) || seoulDay(Date.parse(scheduleTime)) !== today) {
     return { skipped: true };
   }
-  const job = db.doc('systemJobs/friendsScheduleRefill');
+  const job = db.doc('systemJobs/sharedScheduleRefill');
   const lease = randomUUID();
   const claim = await db.runTransaction(async tx => {
     const state = (await tx.get(job)).data() ?? {};
@@ -136,9 +145,9 @@ export const refillSharedSchedules = onSchedule({
   concurrency: 1, maxInstances: 1, timeoutSeconds: 540,
   retryCount: 1, minBackoffSeconds: 600, maxBackoffSeconds: 600,
 }, async event => {
-  if (process.env.FUNCTIONS_EMULATOR === 'true' || process.env.FIRESTORE_EMULATOR_HOST) return;
+  if (!sharingEnabled(process.env)) return;
   try {
-    const result = await runFriendsRefill({
+    const result = await runSharedRefill({
       db: getFirestore(), scheduleTime: event.scheduleTime,
       projectIds: [process.env.GCLOUD_PROJECT, process.env.GOOGLE_CLOUD_PROJECT, getApp().options.projectId],
     });

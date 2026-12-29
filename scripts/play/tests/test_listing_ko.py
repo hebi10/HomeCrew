@@ -43,12 +43,14 @@ class FakePlay:
 
 
 class ListingTests(unittest.TestCase):
-    def test_main_label_changes_but_restricted_test_build_remains_distinct(self):
-        src = Path(__file__).resolve().parents[3] / "app/src"
-        for variant, expected in (("main", "고루살림"), ("friendsTest", "HomeCrew Friends")):
-            with self.subTest(variant=variant):
-                resources = ElementTree.parse(src / variant / "res/values/strings.xml")
-                self.assertEqual(expected, resources.findtext("string[@name='app_name']"))
+    def test_single_package_and_korean_app_label(self):
+        app = Path(__file__).resolve().parents[3] / "app"
+        resources = ElementTree.parse(app / "src/main/res/values/strings.xml")
+        self.assertEqual("고루살림", resources.findtext("string[@name='app_name']"))
+        gradle = (app / "build.gradle.kts").read_text(encoding="utf-8")
+        self.assertRegex(gradle, r'(?m)^\s*applicationId\s*=\s*"com\.hebi\.homecrew"\s*$')
+        self.assertNotRegex(gradle, r'\bapplicationIdSuffix\s*[=(]')
+        self.assertNotIn("src/friendsTest/res", gradle)
 
     def test_real_copy_validates(self):
         data = listing_ko.load_listing()

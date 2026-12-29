@@ -21,7 +21,7 @@ internal fun homeCrewSharedHouseholdGateway(
             app.options.projectId,
             context.getString(R.string.homecrew_shared_households_preview_project)
         )) return null
-    FriendsIntegrity.install(app)
+    HomeCrewIntegrity.install(app)
     val auth = FirebaseAuth.getInstance(app)
     if (auth.currentUser?.uid != accountUid) return null
     return FirebaseSharedHouseholdGateway(

@@ -1,5 +1,12 @@
 import { HttpsError } from 'firebase-functions/v2/https';
+import { getApp } from 'firebase-admin/app';
 import { validMemberUid } from './membership-core.js';
+import { deletionEnabled } from './account-deletion-core.js';
+
+export function deletionRuntimeEnabled() {
+  const project = getApp().options.projectId || process.env.GCLOUD_PROJECT;
+  return deletionEnabled(project, process.env);
+}
 
 function lockRef(db, uid) {
   if (!validMemberUid(uid)) throw new HttpsError('unauthenticated', 'Firebase account required.');

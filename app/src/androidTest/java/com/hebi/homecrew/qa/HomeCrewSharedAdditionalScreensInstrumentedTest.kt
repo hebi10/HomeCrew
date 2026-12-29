@@ -316,6 +316,7 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
         awaitAbsent("계정 삭제 요청")
         awaitAbsent("계정 삭제")
         capture("P25-deletion-blocked-fake")
+        remote.snapshots.value = snapshot
         show(Page.BOARD)
         find("공동 집 · QA 우리 집")
         find("QA 설거지", scroll = true)

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getFirestore } from 'firebase-admin/firestore';
 import { validMemberUid } from './membership-core.js';
-import { requireActiveAccount } from './account-deletion-guard.js';
+import { deletionRuntimeEnabled, requireActiveAccount } from './account-deletion-guard.js';
 
 const options = { region: 'asia-northeast3', timeoutSeconds: 30, maxInstances: 5 };
 const MAX_HOMES = 50;
@@ -13,6 +13,12 @@ const has = snapshot => !snapshot.empty;
 export const getAccountDeletionPreflight = onCall(options, async request => {
   const uid = request.auth?.uid;
   if (!uid || !validMemberUid(uid)) throw new HttpsError('unauthenticated', 'Firebase account required.');
+  // The demo-only CI suite inventories its own disposable data. It cannot execute deletion.
+  const fixture = process.env.FUNCTIONS_EMULATOR === 'true' &&
+    process.env.GCLOUD_PROJECT === 'demo-homecrew-shared-ci' && Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+  if (!fixture && !deletionRuntimeEnabled()) {
+    throw new HttpsError('failed-precondition', 'Account deletion is not enabled.');
+  }
   const db = getFirestore();
   const homes = db.collection('households');
   const user = db.collection('users').doc(uid);

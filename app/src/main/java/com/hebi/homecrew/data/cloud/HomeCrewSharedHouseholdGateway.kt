@@ -86,15 +86,13 @@ internal interface HomeCrewSharedHouseholdGateway {
     ): Unit = error("Ownership transfer unavailable")
 }
 
-// A development preview must be explicitly pinned to a non-production project.
-// This gate never enables the release variant and does not configure Firebase.
+// Keep the original generated resource names. No alternate Firebase project can enable sharing.
 internal fun canUseSharedHouseholdPreview(
     enabled: Boolean,
     actualProjectId: String?,
     allowedProjectId: String
 ): Boolean = enabled &&
-    allowedProjectId.matches(Regex("[a-z][a-z0-9-]{4,29}")) &&
-    allowedProjectId != "homecrew-1b14b" &&
+    allowedProjectId == "homecrew-1b14b" &&
     actualProjectId == allowedProjectId
 
 internal enum class SharedMembershipAction { LEAVE, REMOVE, TRANSFER }

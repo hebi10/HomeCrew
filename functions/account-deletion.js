@@ -1,24 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
-import { getApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { validMemberUid } from './membership-core.js';
-import { deletionEnabled, freshConsent, planAccountCleanup, finishAuthentication } from './account-deletion-core.js';
+import { freshConsent, planAccountCleanup, finishAuthentication } from './account-deletion-core.js';
+import { deletionRuntimeEnabled } from './account-deletion-guard.js';
 
 const options = { region: 'asia-northeast3', timeoutSeconds: 60, maxInstances: 3 };
-function enabled() {
-  const project = getApp().options.projectId || process.env.GCLOUD_PROJECT;
-  return deletionEnabled(project, process.env.HOMECREW_DELETION_PREVIEW_PROJECT);
-}
 
 function account(request) {
   const uid = request.auth?.uid;
   if (!validMemberUid(uid) || request.data?.expectedUid !== uid) {
     throw new HttpsError('unauthenticated', 'Account changed.');
   }
-  if (!enabled()) throw new HttpsError('failed-precondition', 'Deletion preview is not enabled.');
+  if (!deletionRuntimeEnabled()) throw new HttpsError('failed-precondition', 'Account deletion is not enabled.');
   return uid;
 }
 
@@ -95,7 +91,7 @@ async function finish(ref, uid, id) {
   if (job?.id !== id || job?.state !== 'AUTH_PENDING') return;
   await finishAuthentication(getAuth(), uid, job);
   // Retain only a short-lived deny marker for outstanding ID tokens. Enable
-  // Firestore TTL on purgeAfter before activating this restricted test service.
+  // Firestore TTL on purgeAfter before enabling account deletion.
   await ref.firestore.runTransaction(async tx => {
     const current = (await tx.get(ref)).data();
     if (current?.id === id && current.state === 'AUTH_PENDING') {
@@ -131,7 +127,9 @@ export const requestAccountDeletion = onCall(options, async request => {
     try {
       patches = planAccountCleanup(uid, rows, Date.now(), () => 'former-' + randomUUID());
     } catch {
-      throw new HttpsError('failed-precondition', 'Transfer ownership or resolve pending changes before deletion.');
+      throw new HttpsError('failed-precondition',
+        'Transfer ownership or resolve pending changes. Sole owners and unresolved cases need manual review.',
+        { manualReviewRequired: true });
     }
     for (const [path, patch] of patches) {
       if (patch === null) tx.delete(db.doc(path));
@@ -158,7 +156,7 @@ export const requestAccountDeletion = onCall(options, async request => {
 export const finishRequestedAccountDeletion = onDocumentCreated(
   { ...options, document: 'accountDeletionRequests/{uid}', retry: true },
   async event => {
-    if (!enabled() || !event.data) return;
+    if (!deletionRuntimeEnabled() || !event.data) return;
     const uid = event.params.uid;
     const job = event.data.data();
     if (validMemberUid(uid) && job.state === 'AUTH_PENDING' && job.id) {

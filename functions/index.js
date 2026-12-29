@@ -1,8 +1,9 @@
-import { allowedOperation } from './friends-core.js';
+import { allowedOperation } from './shared-api-core.js';
 import { normalizeSharedHouseholdName } from './household-create-core.js';
 import { assertActiveAccount, requireActiveAccount } from './account-deletion-guard.js';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import {
   INVITE_TTL_MS, inviteIsCurrent, inviteDecision, createInviteCode, inviteDigest,
@@ -386,6 +387,13 @@ export const sharedSpace = onCall({
   const uid = uidOf(request);
   if (operation !== 'requestAccountDeletion' && operation !== 'getAccountDeletionStatus') {
     await assertActiveAccount(db, uid);
+    // Do not trust a still-cached ID token from a deleted, disabled or revoked Google session.
+    const current = await getAuth().getUser(uid).catch(() => null);
+    const validFrom = Date.parse(current?.tokensValidAfterTime ?? '');
+    if (!current || current.disabled || !current.providerData.some(item => item.providerId === 'google.com') ||
+        (Number.isFinite(validFrom) && request.auth.token.auth_time * 1000 < validFrom)) {
+      throw new HttpsError('unauthenticated', 'Sign in again.');
+    }
   }
   const handlers = await import('./index.js');
   return handlers[operation].run({ ...request, data: request.data.payload });

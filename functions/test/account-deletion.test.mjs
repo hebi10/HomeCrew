@@ -11,11 +11,25 @@ const membership = ['households/h/members/person', { uid, role: 'member', househ
 const index = ['users/person/households/h', { role: 'member', householdId: 'h' }];
 const run = rows => planAccountCleanup(uid, new Map(rows), now, () => 'former-random');
 
-test('requires a pinned non-production project and recent Google consent for this UID', () => {
-  assert.equal(deletionEnabled('homecrew-1b14b', 'homecrew-1b14b'), false);
-  assert.equal(deletionEnabled(undefined, undefined), false);
-  assert.equal(deletionEnabled('test-group', 'wrong-group'), false);
-  assert.equal(deletionEnabled('test-group', 'test-group'), true);
+test('only HomeCrew with both explicit release switches can process deletion', () => {
+  const project = 'homecrew-1b14b';
+  const enabled = { HOMECREW_SHARING_ENABLED: 'true', HOMECREW_ACCOUNT_DELETION_ENABLED: 'true' };
+  assert.equal(deletionEnabled(project, enabled), true);
+  assert.equal(deletionEnabled(project, { ...enabled, GCLOUD_PROJECT: project }), true);
+  for (const target of [undefined, '', 'test-group', 'homecrew-1b14b-test', ' homecrew-1b14b']) {
+    assert.equal(deletionEnabled(target, enabled), false);
+  }
+  assert.equal(deletionEnabled(project, { ...enabled, GCLOUD_PROJECT: 'test-group' }), false);
+  assert.equal(deletionEnabled(project), false);
+  assert.equal(deletionEnabled(project, project), false);
+  for (const key of Object.keys(enabled)) {
+    for (const value of [undefined, true, 'TRUE', 'false', '1', 'true ']) {
+      assert.equal(deletionEnabled(project, { ...enabled, [key]: value }), false);
+    }
+  }
+});
+
+test('requires recent Google consent for this UID', () => {
   assert.ok(freshConsent(uid, token, data, now));
   for (const altered of [{}, { ...token, auth_time: now / 1000 + 1 },
     { ...token, auth_time: now / 1000 - 301 }, { ...token, firebase: {} }]) {
@@ -27,7 +41,8 @@ test('requires a pinned non-production project and recent Google consent for thi
 
 test('blocks ownership, transfers, staging, stale indexes, locks and unexpected records before writes', () => {
   for (const rows of [
-    [[home[0], { ownerUid: uid, memberCount: 1 }]],
+    [[home[0], { ownerUid: uid, memberCount: 1 }]], // Even an empty sole-owner space needs manual review.
+    [[home[0], { ownerUid: uid, memberCount: 2 }]],
     [home, membership],
     [home, index],
     [[home[0], { ...home[1], migrationPublishLock: {} }], membership, index],
