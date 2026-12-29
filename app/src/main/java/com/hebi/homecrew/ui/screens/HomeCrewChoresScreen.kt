@@ -52,6 +52,7 @@ import com.hebi.homecrew.ui.components.HomeCrewStatusChip
 import com.hebi.homecrew.ui.components.HomeCrewTextField
 import com.hebi.homecrew.ui.model.ChoreStatus
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
+import com.hebi.homecrew.ui.theme.homeCrewFormWidth
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import java.time.LocalDate
@@ -104,7 +105,7 @@ fun HomeCrewChoresScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("homecrew-chores-list"),
+        modifier = Modifier.fillMaxSize().testTag("homecrew-chores-list").homeCrewFormWidth(),
         state = listState,
         contentPadding = PaddingValues(
             horizontal = HomeCrewDimensions.screenPadding,

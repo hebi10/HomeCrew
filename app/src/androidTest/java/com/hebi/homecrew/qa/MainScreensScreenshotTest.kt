@@ -8,6 +8,9 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.hebi.homecrew.MainActivity
+import com.hebi.homecrew.ui.screens.koreanDateLabel
+import java.time.DayOfWeek
+import java.time.LocalDate
 import java.io.File
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -81,6 +84,26 @@ class MainScreensScreenshotTest {
         if (renderedPeriod == null) dumpFailedUi("$label 보기 실제 기간")
         requireNotNull(renderedPeriod) { "일정 표시 기간이 $label 상태로 전환되지 않았습니다." }
         device.waitForIdle()
+    }
+
+    private fun verifySundaySelection(month: Boolean) {
+        val today = LocalDate.now()
+        val sunday = (if (month) today.withDayOfMonth(1) else today).with(DayOfWeek.SUNDAY)
+        val date = koreanDateLabel(sunday)
+        val cell = device.wait(Until.findObject(By.descStartsWith("$date,")), 5_000)
+        if (cell == null) dumpFailedUi("일요일 표시")
+        val rect = requireNotNull(cell) { "일요일이 보이지 않습니다: $date" }.visibleBounds
+        val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        assertTrue("일요일 터치 영역이 잘렸습니다: $rect",
+            rect.width() + 1 >= (48 * density).toInt() && rect.height() + 1 >= (48 * density).toInt())
+        assertTrue("일요일을 선택할 수 없습니다.", device.click(rect.centerX(), rect.centerY()))
+        device.waitForIdle()
+        tapCalendarMode("일")
+        requireNotNull(device.wait(Until.findObject(By.res("homecrew_schedule_period").text(date)), 5_000)) {
+            "일요일 선택 결과가 일 보기에 반영되지 않았습니다: $date"
+        }
+        tapButton("오늘")
+        awaitText(koreanDateLabel(today))
     }
 
     private fun openSettingsMenu(label: String, title: String) {
@@ -211,6 +234,15 @@ class MainScreensScreenshotTest {
         awaitText("보는 구성원 · 나")
         awaitText("우리 집 오늘의 진행률")
         awaitText("집안일 추가")
+        // A preceding detail test can stop after completing the shared demo task.
+        // Prepare the fixture independently and still verify the counter increment below.
+        if (!device.hasObject(By.desc("설거지 · 완료 처리")) &&
+            device.hasObject(By.desc("설거지 · 완료 취소"))
+        ) {
+            tapButton("설거지 · 완료 취소")
+            requireNotNull(device.wait(Until.findObject(By.desc("설거지 · 완료 처리")), 8_000))
+            device.wait(Until.gone(By.text("설거지 · 완료 기록 취소")), 6_000)
+        }
         screenshot("01-home-light")
 
         tapTab("일정")
@@ -218,9 +250,11 @@ class MainScreensScreenshotTest {
         awaitText("구성원별 일정")
         tapCalendarMode("주")
         screenshot("02-schedule-light")
+        verifySundaySelection(month = false)
 
         tapCalendarMode("월")
         screenshot("02-schedule-month-light")
+        verifySundaySelection(month = true)
         tapCalendarMode("일")
         screenshot("02-schedule-day-light")
         tapButton("다음 기간")
