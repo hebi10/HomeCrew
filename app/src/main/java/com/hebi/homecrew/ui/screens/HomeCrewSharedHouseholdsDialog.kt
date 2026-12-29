@@ -181,7 +181,9 @@ internal fun HomeCrewSharedHouseholdsDialog(
     }
     HomeCrewManagementPage(
         onDismissRequest = ::goBack,
-        title = { Text(title) },
+        title = title,
+        closeAction = page == SharedSpacePage.LIST,
+        backEnabled = !busy,
         text = {
             key(page, detailId) {
                 Column(
@@ -363,9 +365,6 @@ internal fun HomeCrewSharedHouseholdsDialog(
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = ::goBack, enabled = !busy) {
-            Text(if (page == SharedSpacePage.LIST) "닫기" else "뒤로")
-        } }
+        }
     )
 }

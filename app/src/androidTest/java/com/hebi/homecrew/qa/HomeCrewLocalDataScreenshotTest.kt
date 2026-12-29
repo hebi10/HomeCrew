@@ -97,7 +97,11 @@ class HomeCrewLocalDataScreenshotTest {
     }
 
     private fun tap(text: String) {
-        requireNotNull(device.wait(Until.findObject(By.text(text)), 10_000)) { text }.click()
+        // A Compose button can expose its label on the merged accessibility node.
+        val button = device.findObject(By.desc(text))
+            ?: device.wait(Until.findObject(By.text(text)), 5_000)
+            ?: device.wait(Until.findObject(By.desc(text)), 5_000)
+        requireNotNull(button) { "버튼을 찾을 수 없습니다: $text" }.click()
         device.waitForIdle()
     }
 

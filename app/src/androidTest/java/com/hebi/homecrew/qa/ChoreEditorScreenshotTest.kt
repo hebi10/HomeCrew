@@ -37,7 +37,8 @@ class ChoreEditorScreenshotTest {
     }
 
     private fun findAction(text: String): UiObject2? {
-        var node = device.wait(Until.findObject(By.text(text)), 4_000)
+        var node = device.findObject(By.desc(text))
+            ?: device.wait(Until.findObject(By.text(text)), 4_000)
             ?: device.wait(Until.findObject(By.desc(text)), 2_000)
         repeat(4) {
             if (node == null) {
@@ -117,6 +118,16 @@ class ChoreEditorScreenshotTest {
                 button = device.wait(Until.findObject(finder), 1_500)
             }
         }
+        repeat(6) {
+            if (button == null) {
+                device.swipe(
+                    device.displayWidth / 2, device.displayHeight / 4,
+                    device.displayWidth / 2, device.displayHeight * 3 / 5, 18
+                )
+                device.waitForIdle()
+                button = device.wait(Until.findObject(finder), 600)
+            }
+        }
         requireNotNull(button) { "하위 화면 버튼 없음: $description" }
         device.waitForIdle()
         repeat(3) {
@@ -136,6 +147,25 @@ class ChoreEditorScreenshotTest {
         screenshot("error-1d-navigation")
         device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-hierarchy.xml"))
         error("하위 화면 전환 실패: $title")
+    }
+
+    private fun weekdayBounds(days: List<String>): List<android.graphics.Rect> {
+        val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val minimum = (48 * density).toInt()
+        repeat(10) {
+            device.waitForIdle()
+            val cells = days.map { day -> device.findObject(By.desc("${day}요일"))?.visibleBounds }
+            if (cells.all { it != null && it.height() + 1 >= minimum && it.width() + 1 >= minimum }) {
+                return cells.filterNotNull()
+            }
+            // On short screens the last row can be partially hidden by the action bar.
+            val reverse = cells.last() != null && (cells.first()?.height() ?: 0) + 1 < minimum
+            val high = device.displayHeight * 2 / 5
+            val low = device.displayHeight * 3 / 5
+            device.swipe(device.displayWidth / 2, if (reverse) high else low,
+                device.displayWidth / 2, if (reverse) low else high, 28)
+        }
+        error("요일 7개를 모두 48dp 이상의 터치 영역으로 표시하지 못했습니다.")
     }
 
     private fun navigateUp() {
@@ -224,18 +254,16 @@ class ChoreEditorScreenshotTest {
         )
         requireNotNull(selectedWeekly) { "주간 반복 선택이 적용되지 않았습니다." }
         val weekdays = listOf("월", "화", "수", "목", "금", "토", "일")
-        requireNotNull(findAction("일")) { "일요일 선택 버튼이 보이지 않습니다." }
-        val bounds = weekdays.map { day ->
-            requireNotNull(device.findObject(By.text(day))) { "$day 요일 버튼이 보이지 않습니다." }.visibleBounds
-        }
+        val bounds = weekdayBounds(weekdays)
         val rowSizes = bounds.groupingBy { it.centerY() }.eachCount().values.toList()
         assertTrue("요일 배치가 잘못됐습니다: $rowSizes", rowSizes == listOf(7) || rowSizes == listOf(4, 3))
         assertTrue("일요일 선택 버튼이 가로로 잘립니다.", bounds.last().width() + 1 >= bounds.first().width())
         val defaultDay = weekdays[LocalDate.now().dayOfWeek.value - 1]
-        press(defaultDay)
+        press("${defaultDay}요일")
         requireNotNull(findAction("반복할 요일을 하나 이상 선택해 주세요.")) { "빈 요일 선택 오류가 없습니다." }
-        press(defaultDay)
-        if (defaultDay != "일") press("일")
+        weekdayBounds(weekdays)
+        press("${defaultDay}요일")
+        if (defaultDay != "일") press("일요일")
         screenshot("09-chore-repeat-weekly")
         press("반복 설정 적용")
         awaitScreen("집안일 추가")
@@ -285,11 +313,11 @@ class ChoreEditorScreenshotTest {
         screenshot("11-chore-detail")
 
         val originallyCompleted = device.wait(
-            Until.findObject(By.text("이 회차 완료 취소")), 1_000
-        ) != null
+            Until.findObject(By.text("실제 완료자: 나")), 1_000
+        ) != null || device.hasObject(By.text("이 회차 완료 취소"))
         if (originallyCompleted) press("이 회차 완료 취소")
         press("이 회차 완료 처리")
-        val undo = device.wait(Until.findObject(By.text("이 회차 완료 취소")), 8_000)
+        val undo = findAction("이 회차 완료 취소")
         requireNotNull(undo) { "선택한 회차 완료 상태가 반영되지 않습니다." }
         screenshot("11-chore-detail-completed")
 
@@ -309,7 +337,7 @@ class ChoreEditorScreenshotTest {
 
         val completionDate = java.time.LocalDate.now()
         val historyDescription = "회차 선택: 완료 · $completionDate"
-        val historyRow = By.clickable(true).hasDescendant(By.desc(historyDescription))
+        val historyRow = By.desc(historyDescription)
         var selectedHistory = device.wait(Until.findObject(historyRow), 1_000)
         repeat(12) {
             if (selectedHistory == null) {
@@ -328,7 +356,8 @@ class ChoreEditorScreenshotTest {
             screenshot("error-1d-recent-completion")
             device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-recent-completion.xml"))
         }
-        requireNotNull(selectedHistory) { "최근 완료 회차를 선택할 수 없습니다: $historyDescription" }
+        requireNotNull(selectedHistory) { "최근 완료 회차를 선택할 수 없습니다: $historyDescription" }.click()
+        device.waitForIdle()
         val detailTitle = By.desc("화면 제목: 설거지")
         repeat(3) {
             if (!device.hasObject(detailTitle)) {
@@ -338,6 +367,8 @@ class ChoreEditorScreenshotTest {
             }
         }
         awaitScreen("설거지")
+        requireNotNull(device.wait(Until.findObject(By.textStartsWith("$completionDate · ")), 5_000))
+        requireNotNull(device.wait(Until.findObject(By.textStartsWith("실제 완료자: ")), 5_000))
         if (findAction("이 회차 완료 취소") == null) {
             screenshot("error-1d-selected-completion")
             device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-selected-completion.xml"))
@@ -347,7 +378,7 @@ class ChoreEditorScreenshotTest {
         press("이 회차 완료 취소")
         press("이 회차 건너뛰기")
         press("건너뛰기")
-        requireNotNull(device.wait(Until.findObject(By.text("건너뜀")), 8_000)) {
+        requireNotNull(findAction("건너뛰기 취소")) {
             "선택한 회차의 건너뛰기 상태가 반영되지 않습니다."
         }
         screenshot("11-chore-detail-skipped")

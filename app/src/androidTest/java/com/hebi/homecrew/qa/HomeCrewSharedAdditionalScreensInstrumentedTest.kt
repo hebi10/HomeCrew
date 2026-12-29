@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -262,7 +263,8 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
         awaitAbsent("기존 공동 집안일이 있는 공간은 이전 대상에서 제외합니다.")
         assertMigrationReadEnabled(expected = true)
         capture("P21-migration-ready-fake")
-        tap("뒤로")
+        compose.onNodeWithContentDescription("뒤로").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitForIdle()
         find("실시간 연결")
         remote.snapshots.value = snapshot
         find("QA 설거지", scroll = true)

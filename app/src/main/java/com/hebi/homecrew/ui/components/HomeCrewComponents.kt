@@ -149,11 +149,13 @@ fun HomeCrewStatusChip(status: ChoreStatus) {
 fun HomeCrewFilterChip(
     label: String,
     selected: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val palette = LocalHomeCrewColors.current
     FilterChip(
         selected = selected,
+        enabled = enabled,
         onClick = onClick,
         label = { Text(label) },
         modifier = Modifier.heightIn(min = HomeCrewDimensions.touchTarget),
@@ -174,7 +176,8 @@ fun HomeCrewTextField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    isError: Boolean = false
+    isError: Boolean = false,
+    readOnly: Boolean = false
 ) {
     OutlinedTextField(
         value = value,
@@ -182,6 +185,7 @@ fun HomeCrewTextField(
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         singleLine = true,
+        readOnly = readOnly,
         isError = isError,
         shape = MaterialTheme.shapes.small,
         modifier = modifier.fillMaxWidth()
@@ -314,13 +318,15 @@ fun HomeCrewBottomBar(
                 selected = selectedTab == tab,
                 onClick = { onTabSelected(tab) },
                 icon = { Icon(imageVector = imageVector, contentDescription = null) },
-                label = { Text(tab.label) },
+                label = {
+                    Text(tab.label, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium)
+                },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = palette.ink,
                     selectedTextColor = palette.ink,
                     unselectedIconColor = palette.muted,
                     unselectedTextColor = palette.muted,
-                    indicatorColor = palette.surface
+                    indicatorColor = palette.subtle
                 )
             )
         }

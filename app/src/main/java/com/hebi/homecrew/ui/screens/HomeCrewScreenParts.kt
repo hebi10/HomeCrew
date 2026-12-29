@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,7 @@ fun ScreenHeader(
     onBack: (() -> Unit)? = null,
     backModifier: Modifier = Modifier,
     backEnabled: Boolean = true,
+    closeAction: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val palette = LocalHomeCrewColors.current
@@ -59,7 +61,8 @@ fun ScreenHeader(
         ) {
             if (onBack != null) {
                 IconButton(onClick = onBack, modifier = backModifier, enabled = backEnabled) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "뒤로")
+                    if (closeAction) Icon(Icons.Outlined.Close, contentDescription = "닫기")
+                    else Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "뒤로")
                 }
             }
             Text(
@@ -197,9 +200,10 @@ fun EmptyResult(title: String, description: String) {
 @Composable
 internal fun HomeCrewManagementPage(
     onDismissRequest: () -> Unit,
-    title: @Composable () -> Unit,
-    text: @Composable () -> Unit,
-    confirmButton: @Composable () -> Unit
+    title: String,
+    closeAction: Boolean = true,
+    backEnabled: Boolean = true,
+    text: @Composable () -> Unit
 ) {
     val palette = LocalHomeCrewColors.current
     Dialog(onDismissRequest = onDismissRequest,
@@ -209,15 +213,14 @@ internal fun HomeCrewManagementPage(
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
                 .padding(horizontal = HomeCrewDimensions.screenPadding),
                 verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.CenterStart) {
-                    ProvideTextStyle(MaterialTheme.typography.headlineSmall) { title() }
-                }
+                ScreenHeader(
+                    title = title,
+                    onBack = onDismissRequest,
+                    closeAction = closeAction,
+                    backEnabled = backEnabled
+                )
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
-                }
-                Row(Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.buttonHeight),
-                    horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    confirmButton()
                 }
             }
         }

@@ -154,6 +154,12 @@ private fun EditorSettingRow(
     }
 }
 
+private fun retainedLabel(record: DemoChore?): String = when {
+    record == null -> ""
+    record.completed -> " · 완료 (기존 배정)"
+    else -> " · 건너뜀 (기존 배정)"
+}
+
 @Composable
 private fun EditorChoice(label: String, selected: Boolean, modifier: Modifier) {
     val palette = LocalHomeCrewColors.current
@@ -183,12 +189,13 @@ fun HomeCrewChoreFormScreen(
     onBack: () -> Unit,
     error: String?,
     baseline: Map<String, Int> = emptyMap(),
-    saving: Boolean = false
+    saving: Boolean = false,
+    retained: Map<LocalDate, DemoChore> = emptyMap()
 ) {
     val context = LocalContext.current
     val palette = LocalHomeCrewColors.current
     val assignment = draft.assignment.copy(members = orderedParticipants(draft.assignment.members, members))
-    val preview = upcomingEditorOccurrences(draft, today, baseline, assignment)
+    val preview = upcomingEditorOccurrences(draft, today, baseline, assignment, retained)
     val nameTarget = remember { BringIntoViewRequester() }
     val descriptionTarget = remember { BringIntoViewRequester() }
     val nameError = error?.takeIf { draft.name.trim().length !in 1..40 }
@@ -223,6 +230,7 @@ fun HomeCrewChoreFormScreen(
                 value = draft.name,
                 onValueChange = { if (!saving) onChange(draft.copy(name = it)) },
                 placeholder = "예: 설거지",
+                readOnly = saving,
                 isError = nameError != null
             )
             if (nameError != null) {
@@ -242,6 +250,7 @@ fun HomeCrewChoreFormScreen(
                     HomeCrewFilterChip(
                         label = category,
                         selected = category == draft.category,
+                        enabled = !saving,
                         onClick = { if (!saving) onChange(draft.copy(category = category)) }
                     )
                 }
@@ -349,7 +358,10 @@ fun HomeCrewChoreFormScreen(
         }
         BorderedSection {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(editorPreviewHeading(draft.repeat), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (retained.isEmpty()) editorPreviewHeading(draft.repeat) else "저장 후 일정 · 최대 3회",
+                    style = MaterialTheme.typography.titleMedium
+                )
                 if (preview.isEmpty()) {
                     Text(
                         "오늘부터 62일 이내에 예정된 회차가 없습니다.",
@@ -359,7 +371,8 @@ fun HomeCrewChoreFormScreen(
                 } else {
                     preview.forEach { occurrence ->
                         Text(
-                            "${occurrence.date} (${choreDayName(occurrence.date.dayOfWeek)}) · ${occurrence.time} · ${occurrence.owner}",
+                            "${occurrence.date} (${choreDayName(occurrence.date.dayOfWeek)}) · ${occurrence.time} · ${occurrence.owner}" +
+                                retainedLabel(retained[occurrence.date]),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -380,7 +393,8 @@ fun HomeCrewRepeatScreen(
     startDate: LocalDate,
     today: LocalDate,
     onApply: (ChoreRepeat) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    retained: Map<LocalDate, DemoChore> = emptyMap()
 ) {
     val palette = LocalHomeCrewColors.current
     var mode by rememberSaveable { mutableStateOf(initial.mode.name) }
@@ -390,7 +404,7 @@ fun HomeCrewRepeatScreen(
     val usesWeekdays = frequency == ChoreRepeatMode.WEEKLY || frequency == ChoreRepeatMode.BIWEEKLY
     val missingDays = usesWeekdays && days.isEmpty()
     val rule = ChoreRepeat(frequency, days.map(DayOfWeek::valueOf).toSet(), interval)
-    val preview = repeatPreviewDates(startDate, today, rule)
+    val preview = if (missingDays) emptyList() else repeatPreviewDates(startDate, today, rule, retained.keys)
 
     fun selectRepeatMode(option: ChoreRepeatMode) {
         mode = option.name
@@ -476,6 +490,7 @@ fun HomeCrewRepeatScreen(
                                                 days = if (checked) days + day.name else days - day.name
                                             }
                                         )
+                                        .semantics { contentDescription = "${choreDayName(day)}요일" }
                                 )
                             }
                         }
@@ -508,7 +523,7 @@ fun HomeCrewRepeatScreen(
         BorderedSection {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    editorPreviewHeading(rule),
+                    if (retained.isEmpty()) editorPreviewHeading(rule) else "저장 후 일정 · 최대 3회",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics {
                         contentDescription = "반복 일정 미리보기: ${rule.mode.label}, 예정 ${preview.size}건"
@@ -524,13 +539,14 @@ fun HomeCrewRepeatScreen(
                 } else {
                     preview.forEach { date ->
                         Text(
-                            "$date (${choreDayName(date.dayOfWeek)})",
+                            "$date (${choreDayName(date.dayOfWeek)})" + retainedLabel(retained[date]),
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
                 }
                 Text(
-                    "선택한 시작일을 기준으로 계산한 오늘 이후의 예정 날짜입니다.",
+                    if (retained.isEmpty()) "선택한 시작일을 기준으로 계산한 오늘 이후의 예정 날짜입니다."
+                    else "완료하거나 건너뛴 회차의 날짜와 담당자는 그대로 유지됩니다.",
                     color = palette.muted,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -546,7 +562,8 @@ fun HomeCrewAssignmentScreen(
     members: List<String>,
     baseline: Map<String, Int>,
     onApply: (ChoreAssignment) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    retained: Map<LocalDate, DemoChore> = emptyMap()
 ) {
     val palette = LocalHomeCrewColors.current
     var mode by rememberSaveable { mutableStateOf(draft.assignment.mode.name) }
@@ -554,7 +571,7 @@ fun HomeCrewAssignmentScreen(
     val choice = ChoreAssignmentMode.valueOf(mode)
     val orderedSelection = orderedParticipants(selected, members)
     val rule = ChoreAssignment(choice, orderedSelection)
-    val upcoming = upcomingEditorOccurrences(draft, today, baseline, rule)
+    val upcoming = upcomingEditorOccurrences(draft, today, baseline, rule, retained)
     val fixed = choice == ChoreAssignmentMode.FIXED
     val error = when {
         orderedSelection.isEmpty() -> "참여자를 한 명 이상 선택해 주세요."
@@ -673,7 +690,8 @@ fun HomeCrewAssignmentScreen(
         BorderedSection {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (draft.repeat.mode == ChoreRepeatMode.NONE) "예정 담당자"
+                    if (retained.isNotEmpty()) "저장 후 담당자 · 최대 3회"
+                    else if (draft.repeat.mode == ChoreRepeatMode.NONE) "예정 담당자"
                     else "예정 담당자 · 최대 3회",
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -688,7 +706,7 @@ fun HomeCrewAssignmentScreen(
                     upcoming.forEachIndexed { index, occurrence ->
                         if (index > 0) HorizontalDivider(color = palette.border)
                         Text(
-                            "${index + 1}회차 · ${occurrence.date} · ${occurrence.owner}",
+                            "${index + 1}회차 · ${occurrence.date} · ${occurrence.owner}" + retainedLabel(retained[occurrence.date]),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }

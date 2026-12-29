@@ -80,7 +80,8 @@ internal fun HomeCrewSharedMemberManager(
 
     HomeCrewManagementPage(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text("구성원 관리") },
+        title = "구성원 관리",
+        backEnabled = !busy,
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
@@ -124,8 +125,7 @@ internal fun HomeCrewSharedMemberManager(
                 if (busy) Text("서버 요청 중…")
                 message?.let { Text(it, color = palette.warning, style = MaterialTheme.typography.bodySmall) }
             }
-        },
-        confirmButton = { TextButton(enabled = !busy, onClick = onClose) { Text("닫기") } }
+        }
     )
     edit?.let { target ->
         val normalized = runCatching { normalizeSharedMemberName(name) }.getOrNull()
