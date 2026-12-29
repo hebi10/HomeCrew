@@ -3,6 +3,8 @@ package com.hebi.homecrew.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -239,12 +241,15 @@ fun HomeCrewMainScreens(
         ChorePage.MAIN -> {
             Scaffold(
                 containerColor = palette.background,
-                snackbarHost = { SnackbarHost(hostState = snackbar) },
                 bottomBar = {
-                    HomeCrewBottomBar(selectedTab = tab, onTabSelected = { tab = it })
+                    // Reserve the measured undo bar height even if the user changes tabs.
+                    Column {
+                        SnackbarHost(hostState = snackbar)
+                        HomeCrewBottomBar(selectedTab = tab, onTabSelected = { tab = it })
+                    }
                 }
             ) { contentPadding ->
-                Box(Modifier.fillMaxSize().padding(contentPadding)) {
+                Box(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding)) {
                     saveableStateHolder.SaveableStateProvider(tab.name) {
                         when (tab) {
                             HomeTab.HOME -> HomeCrewHomeScreen(

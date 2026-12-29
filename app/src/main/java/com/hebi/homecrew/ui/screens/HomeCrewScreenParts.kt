@@ -1,7 +1,11 @@
 package com.hebi.homecrew.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,33 +46,49 @@ import java.time.LocalDate
 fun ScreenHeader(
     title: String,
     subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    backModifier: Modifier = Modifier,
+    backEnabled: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val palette = LocalHomeCrewColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-            title,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { contentDescription = "화면 제목: $title" }
-        )
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    color = palette.muted,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = backModifier, enabled = backEnabled) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "뒤로")
+                }
             }
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f).semantics {
+                    heading()
+                    contentDescription = "화면 제목: $title"
+                }
+            )
+            actions()
         }
-        actions()
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, color = palette.muted, style = MaterialTheme.typography.bodyMedium)
+        }
     }
+}
+
+@Composable
+internal fun HomeCrewActionBar(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().background(LocalHomeCrewColors.current.surface)
+            .padding(horizontal = HomeCrewDimensions.screenPadding, vertical = HomeCrewDimensions.space12),
+        verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8),
+        content = content
+    )
 }
 
 @Composable
@@ -81,7 +101,7 @@ fun SectionHeading(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
         if (trailing != null) {
             Text(
                 trailing,
@@ -101,9 +121,8 @@ fun BorderedSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, palette.border, RoundedCornerShape(4.dp))
-            .background(palette.surface, RoundedCornerShape(4.dp))
-            .padding(12.dp)
+            .background(palette.surface, MaterialTheme.shapes.medium)
+            .padding(HomeCrewDimensions.space16)
     ) {
         content()
     }
@@ -115,7 +134,6 @@ fun DemoChoreRow(
     today: LocalDate,
     onToggle: () -> Unit,
     onDetails: () -> Unit,
-    useHomeCard: Boolean = false,
 ) {
     HomeCrewTaskRow(
         chore = PreviewChore(
@@ -126,7 +144,6 @@ fun DemoChoreRow(
         ),
         onToggleComplete = onToggle,
         onOpenDetails = onDetails,
-        category = task.definition.category.takeIf { useHomeCard },
     )
 }
 

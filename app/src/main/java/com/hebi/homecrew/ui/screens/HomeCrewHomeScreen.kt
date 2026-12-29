@@ -171,7 +171,7 @@ fun HomeCrewHomeScreen(
             return@LazyColumn
         }
         item {
-            HomeCrewProgressCard(summary.completed, summary.total, showHouse = true)
+            HomeCrewProgressCard(summary.completed, summary.total)
         }
         item {
             Row(
@@ -220,7 +220,6 @@ fun HomeCrewHomeScreen(
                     today = today,
                     onToggle = { onToggle(task.id) },
                     onDetails = { onDetails(task) },
-                    useHomeCard = true,
                 )
             }
         }
@@ -247,7 +246,6 @@ fun HomeCrewHomeScreen(
                         today = today,
                         onToggle = { onToggle(task.id) },
                         onDetails = { onDetails(task) },
-                        useHomeCard = true,
                     )
                 }
             }

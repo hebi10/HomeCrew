@@ -1,11 +1,16 @@
 package com.hebi.homecrew.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,26 +26,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.Cottage
-import androidx.compose.material.icons.outlined.LocalLaundryService
-import androidx.compose.material.icons.outlined.Pets
-import androidx.compose.material.icons.outlined.Recycling
-import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -80,7 +76,7 @@ fun HomeCrewPrimaryButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = HomeCrewDimensions.buttonHeight),
         enabled = enabled,
-        shape = RoundedCornerShape(4.dp),
+        shape = MaterialTheme.shapes.small,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (completionAction) palette.success else palette.ink,
             contentColor = palette.surface
@@ -94,16 +90,19 @@ fun HomeCrewPrimaryButton(
 fun HomeCrewSecondaryButton(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val palette = LocalHomeCrewColors.current
     OutlinedButton(
+        enabled = enabled,
         onClick = onClick,
         modifier = modifier.heightIn(min = HomeCrewDimensions.buttonHeight),
-        shape = RoundedCornerShape(4.dp),
-        border = BorderStroke(1.dp, palette.border)
+        shape = MaterialTheme.shapes.small,
+        border = null,
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.subtle, contentColor = palette.ink)
     ) {
-        Text(text, color = palette.ink)
+        Text(text)
     }
 }
 
@@ -112,19 +111,19 @@ fun HomeCrewStatusChip(status: ChoreStatus) {
     val palette = LocalHomeCrewColors.current
     val (foreground, backgroundColor) = when (status) {
         ChoreStatus.PLANNED -> palette.muted to palette.subtle
-        ChoreStatus.COMPLETED -> palette.success to palette.success.copy(alpha = 0.13f)
+        ChoreStatus.COMPLETED -> palette.ink to palette.subtle
         ChoreStatus.SKIPPED -> palette.muted to palette.subtle
-        ChoreStatus.OVERDUE -> palette.warning to palette.warning.copy(alpha = 0.13f)
+        ChoreStatus.OVERDUE -> palette.warning to palette.subtle
     }
     val statusIcon = when (status) {
         ChoreStatus.PLANNED -> Icons.Outlined.Schedule
         ChoreStatus.COMPLETED -> Icons.Outlined.CheckCircle
-        ChoreStatus.SKIPPED -> Icons.Outlined.Schedule
+        ChoreStatus.SKIPPED -> Icons.Outlined.SkipNext
         ChoreStatus.OVERDUE -> Icons.Outlined.WarningAmber
     }
     Surface(
         color = backgroundColor,
-        shape = RoundedCornerShape(3.dp)
+        shape = MaterialTheme.shapes.extraSmall
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -157,7 +156,8 @@ fun HomeCrewFilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        shape = RoundedCornerShape(4.dp),
+        modifier = Modifier.heightIn(min = HomeCrewDimensions.touchTarget),
+        shape = MaterialTheme.shapes.small,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = palette.surface,
             labelColor = palette.ink,
@@ -183,7 +183,7 @@ fun HomeCrewTextField(
         placeholder = { Text(placeholder) },
         singleLine = true,
         isError = isError,
-        shape = RoundedCornerShape(4.dp),
+        shape = MaterialTheme.shapes.small,
         modifier = modifier.fillMaxWidth()
     )
 }
@@ -195,63 +195,39 @@ fun homeProgressLabel(completed: Int, total: Int): String = when {
 }
 
 @Composable
-fun HomeCrewProgressCard(completed: Int, total: Int, showHouse: Boolean = false) {
+fun HomeCrewProgressCard(completed: Int, total: Int) {
     val palette = LocalHomeCrewColors.current
     val percent = completionPercent(completed, total)
-    val barHeight = if (showHouse) 8.dp else 6.dp
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.subtle, RoundedCornerShape(if (showHouse) 12.dp else 4.dp))
-            .padding(horizontal = 16.dp, vertical = if (showHouse) 24.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier.fillMaxWidth().background(palette.surface, MaterialTheme.shapes.medium)
+            .padding(HomeCrewDimensions.space16),
+        verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("오늘의 진행률", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
-                    Text(
-                        text = "${completed.coerceIn(0, total.coerceAtLeast(0))} / ${total.coerceAtLeast(0)}",
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = if (total > 0) "$percent% 완료" else "–",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.muted,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                            .semantics { contentDescription = homeProgressLabel(completed, total) },
-                    )
-                }
-            }
-            if (showHouse) {
-                Box(
-                    modifier = Modifier.size(62.dp)
-                        .background(palette.warning.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Outlined.Cottage, null, tint = palette.warning, modifier = Modifier.size(42.dp))
-                }
-            }
+        Text("우리 집 오늘의 진행률", style = MaterialTheme.typography.labelLarge, color = palette.muted)
+        if (total <= 0) {
+            Text(homeProgressLabel(completed, total), style = MaterialTheme.typography.bodyLarge)
+            return@Column
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
+            Text(
+                text = "${completed.coerceIn(0, total)} / $total",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.headlineMedium
+            )
+            Text(
+                text = homeProgressLabel(completed, total),
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.muted,
+                modifier = Modifier.align(Alignment.CenterVertically)
+            )
         }
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(barHeight)
-                .background(palette.border)
-                .semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(percent.toFloat(), 0f..100f)
-                }
+            modifier = Modifier.fillMaxWidth().height(6.dp)
+                .clip(RoundedCornerShape(3.dp)).background(palette.subtle)
+                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(percent.toFloat(), 0f..100f) }
         ) {
             if (percent > 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(percent / 100f)
-                        .height(barHeight)
-                        .background(palette.success)
-                )
+                Box(Modifier.fillMaxWidth(percent / 100f).height(6.dp).background(palette.ink))
             }
         }
     }
@@ -262,80 +238,54 @@ fun HomeCrewTaskRow(
     chore: PreviewChore,
     onToggleComplete: () -> Unit,
     onOpenDetails: () -> Unit,
-    modifier: Modifier = Modifier,
-    category: String? = null,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalHomeCrewColors.current
     val completed = chore.status == ChoreStatus.COMPLETED
-    val rowShape = RoundedCornerShape(if (category == null) 4.dp else 12.dp)
-    val cardBorder = if (category == null) Modifier else Modifier.border(1.dp, palette.border, rowShape)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = HomeCrewDimensions.taskRowMinHeight)
-            .clip(rowShape)
-            .background(palette.surface)
-            .then(cardBorder)
-            .clickable(onClick = onOpenDetails)
-            .padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(
-            onClick = onToggleComplete,
-            modifier = Modifier.size(HomeCrewDimensions.touchTarget)
-        ) {
-            Icon(
-                imageVector = if (completed) Icons.Outlined.CheckBox
-                    else Icons.Outlined.CheckBoxOutlineBlank,
-                contentDescription = "${chore.title} · ${if (completed) "완료 취소" else "완료 처리"}",
-                tint = if (completed) palette.success else palette.muted
-            )
+    BoxWithConstraints(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(palette.surface)) {
+        val stackStatus = maxWidth < 300.dp || LocalDensity.current.fontScale > 1.25f
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(HomeCrewDimensions.touchTarget)
+                    .toggleable(value = completed, role = Role.Checkbox, onValueChange = { onToggleComplete() })
+                    .semantics {
+                        contentDescription = "${chore.title} · ${if (completed) "완료 취소" else "완료 처리"}"
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Checkbox(
+                    checked = completed,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = palette.ink,
+                        checkmarkColor = palette.surface,
+                        uncheckedColor = palette.inputBorder
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier.weight(1f).heightIn(min = HomeCrewDimensions.taskRowMinHeight)
+                    .clickable(onClickLabel = "상세 열기", onClick = onOpenDetails)
+                    .padding(top = 10.dp, bottom = 10.dp, end = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = chore.title,
+                        color = if (completed) palette.muted else palette.ink,
+                        textDecoration = if (completed) TextDecoration.LineThrough else TextDecoration.None,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(chore.detail, color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                    if (stackStatus) HomeCrewStatusChip(chore.status)
+                }
+                if (!stackStatus) HomeCrewStatusChip(chore.status)
+                Icon(Icons.Outlined.ChevronRight, null, tint = palette.muted, modifier = Modifier.size(18.dp))
+            }
         }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = chore.title,
-                color = if (completed) palette.muted else palette.ink,
-                textDecoration = if (completed) TextDecoration.LineThrough else TextDecoration.None,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = chore.detail,
-                color = palette.muted,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        if (category != null) {
-            ChoreCategoryIcon(category)
-            Spacer(Modifier.size(8.dp))
-        }
-        HomeCrewStatusChip(chore.status)
-        Icon(
-            imageVector = Icons.Outlined.ChevronRight,
-            contentDescription = null,
-            tint = palette.muted,
-            modifier = Modifier.padding(start = 8.dp).size(18.dp)
-        )
     }
-}
-
-@Composable
-private fun ChoreCategoryIcon(category: String) {
-    val palette = LocalHomeCrewColors.current
-    val (icon, tint) = when (category) {
-        "주방" -> Icons.Outlined.Restaurant to palette.warning
-        "청소" -> Icons.Outlined.CleaningServices to MaterialTheme.colorScheme.secondary
-        "쓰레기" -> Icons.Outlined.Recycling to palette.success
-        "세탁" -> Icons.Outlined.LocalLaundryService to MaterialTheme.colorScheme.secondary
-        "반려동물" -> Icons.Outlined.Pets to palette.warning
-        else -> Icons.Outlined.Home to palette.muted
-    }
-    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
 }
 
 enum class HomeTab(val label: String) {
