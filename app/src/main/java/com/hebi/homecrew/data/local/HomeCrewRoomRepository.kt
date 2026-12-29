@@ -12,7 +12,8 @@ import com.hebi.homecrew.ui.screens.orderedParticipants
 import com.hebi.homecrew.ui.screens.previewDraftInstances
 import com.hebi.homecrew.ui.screens.repeatDescription
 import com.hebi.homecrew.ui.screens.recurrenceOrdinal
-import com.hebi.homecrew.ui.screens.validationError
+import com.hebi.homecrew.ui.screens.rotationReference
+import com.hebi.homecrew.ui.screens.saveValidationError
 import com.hebi.homecrew.ui.screens.workloadBaseline
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import com.hebi.homecrew.ui.setup.previewChoresForSetup
@@ -184,7 +185,12 @@ class HomeCrewRoomRepository(
         existingChores: List<DemoChore>,
         today: LocalDate
     ): String = guardedLocalWrite(dao) {
-        require(validationError(draft, validMembers) == null) { "유효하지 않은 집안일입니다." }
+        val original = draft.editingId?.let { dao.findDefinition(it) }
+        val originalDate = original?.takeIf { it.repeatMode == ChoreRepeatMode.NONE.name }
+            ?.startEpochDay?.let(LocalDate::ofEpochDay)
+        require(saveValidationError(draft, validMembers, today, originalDate) == null) {
+            "유효하지 않은 집안일입니다."
+        }
         if (draft.repeatEnded) {
             val id = checkNotNull(draft.editingId)
             check(dao.updateEndedDetails(
@@ -193,7 +199,10 @@ class HomeCrewRoomRepository(
             return@guardedLocalWrite id
         }
         val ordered = orderedParticipants(draft.assignment.members, validMembers)
-        val normalized = draft.copy(assignment = draft.assignment.copy(members = ordered))
+        val normalized = draft.copy(
+            assignment = draft.assignment.copy(members = ordered),
+            rotationReference = existingChores.rotationReference(draft.editingId, today)
+        )
         val id = normalized.editingId ?: "custom-${UUID.randomUUID()}"
         val instances = previewDraftInstances(
             normalized.copy(editingId = id),
@@ -214,7 +223,7 @@ class HomeCrewRoomRepository(
             startDate = normalized.startDate
         )
         val timestamp = clock()
-        val createdAt = dao.findDefinition(id)?.createdAtEpochMillis ?: timestamp
+        val createdAt = original?.createdAtEpochMillis ?: timestamp
         dao.saveSchedule(
             definition = definition.asEntity(createdAt, timestamp),
             members = ordered.mapIndexed { position, member ->

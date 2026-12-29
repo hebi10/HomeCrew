@@ -192,6 +192,69 @@ class HomeCrewLocalBackupTest {
     }
 
     @Test
+    fun malformedRulesCannotReplaceLocalData() = runBlocking {
+        createTask()
+        val original = repository.exportBackup(household)
+        val expected = repository.snapshot()
+        val invalidRules = listOf<JSONObject.() -> Unit>(
+            { put("scheduledTime", "25:61") },
+            { put("scheduledTime", "09:60") },
+            { put("scheduledTime", "8:00") },
+            { put("repeatMode", "WEEKLY").put("weekdayMask", 0) },
+            { put("repeatMode", "BIWEEKLY").put("weekdayMask", 0) },
+            { put("weekdayMask", -1) },
+            { put("weekdayMask", 128) },
+            { put("weekdayMask", 1.5) },
+            { put("repeatMode", "CUSTOM").put("repeatIntervalDays", 1.5) }
+        )
+        for (change in invalidRules) {
+            val edited = JSONObject(original)
+            edited.getJSONArray("definitions").getJSONObject(0).put("name", "다른 이름").apply(change)
+            val json = edited.toString()
+            assertTrue(runCatching { HomeCrewLocalBackup.prepareForSetup(json) }.isFailure)
+            assertTrue(runCatching {
+                repository.restoreBackup(json, household, today)
+            }.exceptionOrNull() is IllegalArgumentException)
+            assertEquals(expected, repository.snapshot())
+            assertNull(database.chores().readState(RESTORE_REMINDER_RESET_KEY))
+        }
+
+        val valid = JSONObject(original)
+        valid.getJSONArray("definitions").getJSONObject(0)
+            .put("repeatMode", "WEEKLY").put("weekdayMask", 127).put("scheduledTime", "23:59")
+        assertEquals(127, HomeCrewLocalBackup.decode(valid.toString(), household).definitions.single().weekdayMask)
+    }
+
+    @Test
+    fun interruptedReminderCleanupRecoversAfterRestore() = runBlocking {
+        val id = createTask()
+        val backup = repository.exportBackup(household)
+        val expected = repository.snapshot()
+        repository.delete(id)
+        val dao = database.chores()
+        repository.restoreBackup(backup, household, today)
+        assertEquals(expected, repository.snapshot())
+        var attempts = 0
+        assertTrue(runCatching {
+            finishRestoreReminderReset(dao) {
+                attempts++
+                error("알림 설정 저장 실패")
+            }
+        }.isFailure)
+        assertTrue(dao.readState(RESTORE_REMINDER_RESET_KEY) != null)
+        assertEquals(expected, repository.snapshot())
+
+        // A new entry point resumes only the unfinished side effect, never the DB replacement.
+        val task = expected.chores.first()
+        repository.toggleCompleted(task.id, "나")
+        finishRestoreReminderReset(database.chores()) { attempts++ }
+        finishRestoreReminderReset(database.chores()) { attempts++ }
+        assertEquals(2, attempts)
+        assertNull(dao.readState(RESTORE_REMINDER_RESET_KEY))
+        assertTrue(repository.snapshot().chores.single { it.id == task.id }.completed)
+    }
+
+    @Test
     fun oldBackupReplenishesCurrentWindowOnRestore() = runBlocking {
         createTask()
         val previous = repository.exportBackup(household)

@@ -42,7 +42,8 @@ data class ChoreEditorDraft(
     val startDate: LocalDate,
     val repeat: ChoreRepeat = ChoreRepeat(),
     val assignment: ChoreAssignment,
-    val repeatEnded: Boolean = false
+    val repeatEnded: Boolean = false,
+    val rotationReference: DemoChore? = null
 )
 
 val choreCategories = listOf("주방", "청소", "세탁", "쓰레기", "생활", "반려동물")
@@ -83,6 +84,20 @@ fun validationError(draft: ChoreEditorDraft, members: List<String>): String? = w
     draft.assignment.mode == ChoreAssignmentMode.FIXED && draft.assignment.members.size != 1 ->
         "고정 담당자는 한 명만 선택해 주세요."
     else -> null
+}
+
+internal fun saveValidationError(
+    draft: ChoreEditorDraft,
+    members: List<String>,
+    today: LocalDate,
+    originalOneTimeDate: LocalDate?
+): String? {
+    validationError(draft, members)?.let { return it }
+    // Editing a historical one-time rule must not require moving it into the future.
+    if (!draft.repeatEnded && draft.repeat.mode == ChoreRepeatMode.NONE && draft.startDate < today &&
+        (draft.editingId == null || draft.startDate != originalOneTimeDate)
+    ) return "한 번만 하는 집안일은 오늘이나 그 이후의 날짜를 선택해 주세요."
+    return null
 }
 
 fun nextChoreDates(
@@ -159,7 +174,8 @@ fun assignedOwners(
     rule: ChoreAssignment,
     count: Int,
     points: Int,
-    baseline: Map<String, Int> = emptyMap()
+    baseline: Map<String, Int> = emptyMap(),
+    firstTurn: Long = 0L
 ): List<String> {
     val members = rule.members.distinct()
     if (members.isEmpty()) return emptyList()
@@ -167,7 +183,7 @@ fun assignedOwners(
     return (0 until count).map { index ->
         val member = when (rule.mode) {
             ChoreAssignmentMode.FIXED -> members.first()
-            ChoreAssignmentMode.ROUND_ROBIN -> members[index % members.size]
+            ChoreAssignmentMode.ROUND_ROBIN -> members[((firstTurn + index) % members.size).toInt()]
             ChoreAssignmentMode.BALANCED -> members.minBy { loads.getValue(it) }
         }
         loads[member] = loads.getValue(member) + points
@@ -187,6 +203,24 @@ fun workloadBaseline(
         tasks.sumOf { it.definition.points }
     }
 
+// Count occurrences rather than elapsed days. Preserve the existing phase of
+// older schedules even if an earlier edit restarted their rotation mid-cycle.
+private fun firstRotationTurn(draft: ChoreEditorDraft, first: LocalDate): Long {
+    if (draft.assignment.mode != ChoreAssignmentMode.ROUND_ROBIN) return 0
+    val ordinal = recurrenceOrdinal(draft.startDate, draft.repeat, first)
+    val reference = draft.rotationReference ?: return ordinal
+    val definition = reference.definition
+    if (definition.id != draft.editingId || definition.startDate != draft.startDate ||
+        definition.recurrence != draft.repeat || definition.assignment != draft.assignment ||
+        nextChoreDates(draft.startDate, draft.repeat, reference.date, reference.date).isEmpty()
+    ) return ordinal
+    val index = draft.assignment.members.indexOf(definition.owner)
+    if (index < 0) return ordinal
+    val previous = recurrenceOrdinal(draft.startDate, draft.repeat, reference.date)
+    val size = draft.assignment.members.size
+    return ordinal + (index - previous % size + size) % size
+}
+
 fun previewDraftInstances(
     draft: ChoreEditorDraft,
     today: LocalDate,
@@ -195,7 +229,10 @@ fun previewDraftInstances(
 ): List<DemoChore> {
     if (draft.repeatEnded) return emptyList()
     val dates = nextChoreDates(draft.startDate, draft.repeat, today, today.plusDays(daysAhead))
-    val people = assignedOwners(draft.assignment, dates.size, draft.points, baseline)
+    val first = dates.firstOrNull() ?: return emptyList()
+    val people = assignedOwners(
+        draft.assignment, dates.size, draft.points, baseline, firstRotationTurn(draft, first)
+    )
     val id = draft.editingId ?: "preview"
     return dates.mapIndexed { index, date ->
         val definition = ChoreDefinition(
@@ -228,10 +265,16 @@ fun legacyRepeat(label: String, anchor: LocalDate): ChoreRepeat {
     }
 }
 
+internal fun List<DemoChore>.rotationReference(id: String?, today: LocalDate): DemoChore? =
+    if (id == null) null else asSequence()
+        .filter { it.definition.id == id && !it.date.isBefore(today) && !it.completed && !it.skipped }
+        .minByOrNull { it.date }
+
 fun draftFromDefinition(
     definition: ChoreDefinition,
     today: LocalDate,
-    members: List<String>
+    members: List<String>,
+    existing: List<DemoChore> = emptyList()
 ): ChoreEditorDraft {
     val owner = definition.owner.takeIf { it in members } ?: members.firstOrNull() ?: "나"
     return ChoreEditorDraft(
@@ -244,6 +287,7 @@ fun draftFromDefinition(
         startDate = definition.startDate ?: today,
         repeat = definition.recurrence ?: legacyRepeat(definition.repeat, today),
         assignment = definition.assignment ?: ChoreAssignment(members = listOf(owner)),
-        repeatEnded = definition.repeatEnded
+        repeatEnded = definition.repeatEnded,
+        rotationReference = existing.rotationReference(definition.id, today)
     )
 }

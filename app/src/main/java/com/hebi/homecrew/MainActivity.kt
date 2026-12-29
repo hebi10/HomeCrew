@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import com.hebi.homecrew.reminder.HomeCrewChoreReminders
 import com.hebi.homecrew.reminder.HomeCrewReminderScheduler
 import com.hebi.homecrew.ui.setup.HomeCrewSetupFlow
 import com.hebi.homecrew.ui.setup.LocalHouseholdStore
@@ -45,7 +46,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         playUpdates = PlayUpdates(this, savedInstanceState)
         HomeCrewReminderScheduler.apply(applicationContext)
-        com.hebi.homecrew.reminder.HomeCrewChoreReminders.schedule(applicationContext)
         enableEdgeToEdge()
 
         setContent {
@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
                 ready = false
                 recoveryError = false
                 try {
+                    HomeCrewChoreReminders.recoverAfterRestore(applicationContext)
+                    HomeCrewChoreReminders.schedule(applicationContext)
                     household = memberCoordinator.recoverAndLoad()
                     ready = true
                 } catch (error: CancellationException) {

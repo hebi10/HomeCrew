@@ -1,8 +1,11 @@
 package com.hebi.homecrew.ui.screens
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -59,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,6 +73,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.hebi.homecrew.data.auth.homeCrewGoogleSignIn
+import com.hebi.homecrew.data.local.localMemberNameError
+import com.hebi.homecrew.reminder.DAILY_SUMMARY_CHANNEL
+import com.hebi.homecrew.reminder.canNotifyDailySummary
 import com.hebi.homecrew.reminder.HomeCrewReminderPreferences
 import com.hebi.homecrew.reminder.HomeCrewReminderScheduler
 import com.hebi.homecrew.reminder.HomeCrewReminderTime
@@ -76,8 +83,8 @@ import com.hebi.homecrew.ui.components.HomeCrewFilterChip
 import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import com.hebi.homecrew.ui.setup.houseNameError
-import com.hebi.homecrew.ui.setup.memberNameError
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
+import com.hebi.homecrew.ui.theme.homeCrewFormWidth
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import com.hebi.homecrew.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
@@ -255,6 +262,10 @@ fun HomeCrewSettingsScreen(
     var privacyLinkError by remember { mutableStateOf(false) }
     val reminderPrefs = remember(context) { HomeCrewReminderPreferences(context) }
     var reminderSettings by remember { mutableStateOf(reminderPrefs.read()) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val reminderBlocked = remember(context, reminderSettings.enabled, windowFocused) {
+        reminderSettings.enabled && !canNotifyDailySummary(context)
+    }
     var reminderTimeText by rememberSaveable { mutableStateOf(reminderSettings.time.toString()) }
     var reminderTimeError by rememberSaveable { mutableStateOf<String?>(null) }
     var reminderNotice by remember { mutableStateOf<String?>(null) }
@@ -345,7 +356,7 @@ fun HomeCrewSettingsScreen(
     ) {
         key(section) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().homeCrewFormWidth()
                     .testTag("homecrew-settings-list"),
                 contentPadding = PaddingValues(
                     horizontal = HomeCrewDimensions.screenPadding,
@@ -387,7 +398,11 @@ fun HomeCrewSettingsScreen(
                             }
                             SettingsDivider()
                             SettingsMenuRow(
-                                "알림 설정", if (reminderSettings.enabled) reminderSettings.time.toString() else "사용 안 함",
+                                "알림 설정", when {
+                                    reminderBlocked -> "기기에서 차단됨"
+                                    reminderSettings.enabled -> reminderSettings.time.toString()
+                                    else -> "사용 안 함"
+                                },
                                 Icons.Outlined.Notifications, "homecrew-settings-reminder"
                             ) { navigate(SettingsSection.REMINDER) }
                             if (onOpenDataManagement != null) {
@@ -486,7 +501,7 @@ fun HomeCrewSettingsScreen(
                             HomeCrewPrimaryButton(
                                 text = "구성원 추가",
                                 onClick = {
-                                    memberInputError = memberNameError(newMember, household.members)
+                                    memberInputError = localMemberNameError(newMember, household, assignedMembers)
                                     if (memberInputError == null &&
                                         persist(household.copy(members = household.members + newMember.trim()))
                                     ) {
@@ -511,7 +526,7 @@ fun HomeCrewSettingsScreen(
                     if (member == null || member !in household.members) {
                         SettingsFeedback("구성원 정보가 변경되었습니다. 목록에서 다시 선택해 주세요.", isError = true)
                     } else {
-                        val validation = memberNameError(replacement, household.members, household.members.indexOf(member))
+                        val validation = localMemberNameError(replacement, household, assignedMembers, member)
                         SettingsForm {
                             Text("현재 이름: $member", style = MaterialTheme.typography.bodyLarge)
                             Text("기존 배정 및 완료 기록의 이름도 함께 수정합니다.", color = palette.muted)
@@ -586,6 +601,28 @@ fun HomeCrewSettingsScreen(
                                 modifier = Modifier.semantics { contentDescription = "오늘 할 일 알림 사용" }
                             )
                         }
+                        if (reminderBlocked) {
+                            SettingsFeedback(
+                                "기기에서 알림이 차단됐습니다. HomeCrew 알림과 ‘오늘의 집안일’을 허용해 주세요.",
+                                isError = true
+                            )
+                            TextButton(onClick = {
+                                val manager = context.getSystemService(NotificationManager::class.java)
+                                val channel = manager.areNotificationsEnabled() &&
+                                    manager.getNotificationChannel(DAILY_SUMMARY_CHANNEL) != null
+                                val intent = if (channel) {
+                                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_CHANNEL_ID, DAILY_SUMMARY_CHANNEL)
+                                } else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                runCatching {
+                                    context.startActivity(intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(
+                                        context, "기기 설정에서 HomeCrew 알림을 열어 주세요.", android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }) { Text("기기 알림 설정 열기") }
+                        }
                         OutlinedTextField(
                             value = reminderTimeText,
                             onValueChange = { reminderTimeText = it; reminderTimeError = null; reminderNotice = null },
@@ -613,7 +650,7 @@ fun HomeCrewSettingsScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        reminderNotice?.let { SettingsFeedback(it) }
+                        if (!reminderBlocked) reminderNotice?.let { SettingsFeedback(it) }
                     }
                 }
                 if (section == SettingsSection.ACCOUNT) {

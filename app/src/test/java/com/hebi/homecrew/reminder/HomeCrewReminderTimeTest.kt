@@ -1,8 +1,10 @@
 package com.hebi.homecrew.reminder
 
+import android.app.NotificationManager
 import java.time.ZonedDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +18,20 @@ class HomeCrewReminderTimeTest {
         assertNull(HomeCrewReminderTime.parse("20:60"))
         assertNull(HomeCrewReminderTime.parse("7:00"))
         assertNull(HomeCrewReminderTime.parse(""))
+    }
+
+    @Test fun dailySummaryHonorsChannelBlockAndSubsequentUnblock() {
+        val allowed = NotificationManager.IMPORTANCE_DEFAULT
+        val blocked = NotificationManager.IMPORTANCE_NONE
+        assertFalse(dailySummaryAllowed(appEnabled = false, channelImportance = allowed))
+        assertFalse(dailySummaryAllowed(appEnabled = true, channelImportance = blocked))
+        assertFalse(dailySummaryAllowed(true, blocked, requireChannel = true))
+        assertTrue(dailySummaryAllowed(true, allowed, requireChannel = true))
+    }
+
+    @Test fun newDailyChannelMustExistBeforePosting() {
+        assertTrue(dailySummaryAllowed(appEnabled = true, channelImportance = null))
+        assertFalse(dailySummaryAllowed(true, null, requireChannel = true))
     }
 
     @Test fun scheduleTargetsTodayBeforeReminderAndTomorrowAfterReminder() {

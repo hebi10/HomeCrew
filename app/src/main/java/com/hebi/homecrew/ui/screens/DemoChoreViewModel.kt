@@ -48,6 +48,8 @@ class DemoChoreViewModel(
     )
     val definitions: StateFlow<List<ChoreDefinition>> = _definitions.asStateFlow()
 
+    internal val restoreStatus = LocalRestoreStatus()
+
     private val _editor = MutableStateFlow<ChoreEditorDraft?>(null)
     val editor: StateFlow<ChoreEditorDraft?> = _editor.asStateFlow()
 
@@ -151,11 +153,16 @@ class DemoChoreViewModel(
         return checkNotNull(roomRepository) { "로컬 저장소가 없습니다." }.exportBackup(household)
     }
 
-    suspend fun restoreLocalBackup(json: String) {
+    suspend fun restoreLocalBackup(json: String, onReplaced: suspend () -> Unit = {}) {
         val household = checkNotNull(_configuredHousehold.value) { "집 설정을 불러오지 못했습니다." }
         val repository = checkNotNull(roomRepository) { "로컬 저장소가 없습니다." }
         repository.restoreBackup(json, household, today)
-        applySnapshot(repository.snapshot())
+        try {
+            onReplaced()
+        } finally {
+            // Room has committed. Even if clearing preferences fails, never expose the old schedule.
+            applySnapshot(repository.snapshot())
+        }
     }
 
     fun openEditor(
@@ -171,7 +178,7 @@ class DemoChoreViewModel(
                 assignment = ChoreAssignment(members = listOf(members.firstOrNull() ?: "나"))
             )
         } else {
-            draftFromDefinition(definition, today, members)
+            draftFromDefinition(definition, today, members, _chores.value)
         }
     }
 
@@ -185,12 +192,18 @@ class DemoChoreViewModel(
         _saveState.value = EditorSaveState.Idle
     }
 
+    internal fun editorError(draft: ChoreEditorDraft, members: List<String>): String? {
+        val original = _definitions.value.firstOrNull { it.id == draft.editingId }
+        val previous = original?.takeIf { it.recurrence?.mode == ChoreRepeatMode.NONE }?.startDate
+        return saveValidationError(draft, members, today, previous)
+    }
+
     fun saveEditorPersisted(members: List<String>) {
         if (_saveState.value is EditorSaveState.Saving ||
             _saveState.value is EditorSaveState.Success
         ) return
         val draft = _editor.value ?: return
-        val error = validationError(draft, members)
+        val error = editorError(draft, members)
         if (error != null) {
             _saveState.value = EditorSaveState.Failure(error)
             return
@@ -250,7 +263,7 @@ class DemoChoreViewModel(
     fun saveEditor(members: List<String>): String? {
         check(roomRepository == null) { "로컬 저장 모드에서는 saveEditorPersisted를 사용해야 합니다." }
         val draft = _editor.value ?: return null
-        if (validationError(draft, members) != null) return null
+        if (editorError(draft, members) != null) return null
         val orderedDraft = draft.copy(assignment = draft.assignment.copy(
             members = orderedParticipants(draft.assignment.members, members)
         ))
@@ -259,7 +272,7 @@ class DemoChoreViewModel(
         val baseline = workloadBaseline(existing, draft, today)
         val instances = previewDraftInstances(orderedDraft.copy(editingId = id), today, baseline)
         val retained = existing.filter { chore ->
-            chore.definition.id != id || chore.completed || chore.date.isBefore(today)
+            chore.definition.id != id || chore.completed || chore.skipped || chore.date.isBefore(today)
         }
         val retainedIds = retained.map { it.id }.toSet()
         _chores.value = (retained + instances.filterNot { it.id in retainedIds })

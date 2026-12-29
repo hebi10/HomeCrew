@@ -184,6 +184,7 @@ abstract class HomeCrewDao {
         upsertAssignmentMembers(rows.members)
         upsertOccurrences(rows.occurrences)
         upsertState(AppStateEntity(SEED_KEY, "1"))
+        upsertState(AppStateEntity(RESTORE_REMINDER_RESET_KEY, "1"))
     }
 
     @Transaction
