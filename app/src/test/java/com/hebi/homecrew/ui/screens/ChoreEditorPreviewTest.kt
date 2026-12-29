@@ -24,6 +24,31 @@ class ChoreEditorPreviewTest {
     )
 
     @Test
+    fun editedRuleKeepsRecordedDaysAndDoesNotReorderRemainingAssignments() {
+        val changed = draft(assignment = ChoreAssignment(ChoreAssignmentMode.ROUND_ROBIN, participants))
+            .copy(editingId = "dish")
+        val previous = ChoreDefinition("dish", "설거지", "주방", "지민", "매일", 1, "18:00")
+        val recorded = listOf(
+            DemoChore("c", previous, today, completed = true, completedBy = "나"),
+            DemoChore("s", previous.copy(owner = "나"), today.plusDays(1), skippedAtEpochMillis = 1L),
+            DemoChore("past", previous, today.minusDays(1), completed = true),
+            DemoChore("future", previous, today.plusDays(63), completed = true),
+            DemoChore("planned", previous, today.plusDays(2)),
+            DemoChore("other", previous.copy(id = "other"), today.plusDays(2), completed = true)
+        )
+        val kept = retainedEditorDays(changed, today, recorded)
+        assertEquals(setOf(today, today.plusDays(1)), kept.keys)
+        assertTrue(retainedEditorDays(changed.copy(editingId = null), today, recorded).isEmpty())
+        val actual = upcomingEditorOccurrences(changed, today, retained = kept)
+        assertEquals(listOf("지민", "나", "민수"), actual.map { it.owner })
+        assertTrue(actual.all { it.time == changed.time })
+        val once = changed.copy(startDate = today.plusDays(5), repeat = ChoreRepeat())
+        val expected = listOf(today, today.plusDays(1), today.plusDays(5))
+        assertEquals(expected, repeatPreviewDates(once.startDate, today, once.repeat, kept.keys))
+        assertEquals(expected, upcomingEditorOccurrences(once, today, retained = kept).map { it.date })
+    }
+
+    @Test
     fun oneTimePreviewHasOneDateAndAccurateHeading() {
         val start = today.plusDays(4)
         val single = draft(repeat = ChoreRepeat(), startDate = start)

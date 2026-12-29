@@ -47,7 +47,7 @@ internal fun HomeCrewAccountDeletionReviewDialog(gateway: HomeCrewSharedHousehol
     }
     HomeCrewManagementPage(
         onDismissRequest = onClose,
-        title = { Text("계정 삭제 사전 확인") },
+        title = "계정 삭제 사전 확인",
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
@@ -80,7 +80,6 @@ internal fun HomeCrewAccountDeletionReviewDialog(gateway: HomeCrewSharedHousehol
                     style = MaterialTheme.typography.bodySmall, color = palette.muted)
                 if (gateway != null) TextButton(enabled = !loading, onClick = { attempt++ }) { Text("서버 상태 다시 확인") }
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("닫기") } }
+        }
     )
 }

@@ -11,6 +11,8 @@ import com.hebi.homecrew.ui.screens.ChoreRepeatMode
 import com.hebi.homecrew.ui.screens.DemoChoreViewModel
 import com.hebi.homecrew.ui.screens.EditorSaveState
 import com.hebi.homecrew.ui.screens.draftFromDefinition
+import com.hebi.homecrew.ui.screens.retainedEditorDays
+import com.hebi.homecrew.ui.screens.upcomingEditorOccurrences
 import com.hebi.homecrew.ui.setup.HouseholdSetup
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -301,6 +303,35 @@ class HomeCrewRoomRepositoryTest {
         assertTrue(first.saveState.value is EditorSaveState.Idle)
     }
 
+
+    @Test
+    fun previewPreservesAssignmentsForFinishedDaysWhenOwnerChanges() = runBlocking {
+        repository.initializeIfNeeded(setup(emptyList()), today)
+        val draft = ChoreEditorDraft(
+            name = "설거지", startDate = today, repeat = ChoreRepeat(ChoreRepeatMode.DAILY),
+            assignment = ChoreAssignment(members = listOf("나"))
+        )
+        val id = repository.save(draft, members, emptyList(), today)
+        val days = repository.snapshot().chores.sortedBy { it.date }
+        repository.toggleCompleted(days[0].id, "민수")
+        repository.toggleSkipped(days[1].id, "외출")
+        val records = repository.snapshot().chores
+        val change = draft.copy(
+            editingId = id, time = "18:30", assignment = ChoreAssignment(members = listOf("지민"))
+        )
+        val preview = upcomingEditorOccurrences(
+            change, today, retained = retainedEditorDays(change, today, records)
+        )
+        assertEquals(listOf("나", "나", "지민"), preview.map { it.owner })
+        repository.save(change, members, records, today)
+        reopenDatabase()
+        val saved = repository.snapshot().chores.sortedBy { it.date }.take(3)
+        assertEquals(preview.map { it.date }, saved.map { it.date })
+        assertEquals(preview.map { it.owner }, saved.map { it.definition.owner })
+        assertEquals(preview.map { it.time }, saved.map { it.definition.time })
+        assertEquals("민수", saved[0].completedBy)
+        assertEquals("외출", saved[1].skipReason)
+    }
 
     @Test
     fun skippedOccurrenceSurvivesEditAndDatabaseReopen() = runBlocking {

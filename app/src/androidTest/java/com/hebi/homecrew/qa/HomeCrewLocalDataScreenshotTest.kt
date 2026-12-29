@@ -86,20 +86,27 @@ class HomeCrewLocalDataScreenshotTest {
         requireNotNull(button) { "데이터 관리 진입 버튼이 없습니다." }.click()
         requireNotNull(device.wait(Until.findObject(By.desc("화면 제목: 로컬 데이터 관리")), 12_000))
         assertTrue(device.takeScreenshot(File(output, "13-local-backup-restore.png")))
-        requireNotNull(device.wait(Until.findObject(By.text("뒤로")), 4_000)).click()
+        requireNotNull(device.wait(Until.findObject(By.desc("뒤로")), 4_000)).click()
         requireNotNull(device.wait(Until.findObject(By.desc("집안일 탭")), 12_000)) {
             "데이터 관리에서 목록으로 복귀하지 못했습니다."
+        }
+        requireNotNull(device.wait(Until.findObject(By.text("데이터 백업·복원")), 12_000)) {
+            "데이터 관리에서 돌아오면 목록의 이전 스크롤 위치를 유지해야 합니다."
         }
         assertEquals(beforeBackup, runBlocking { repository.snapshot() })
     }
 
     private fun tap(text: String) {
-        requireNotNull(device.wait(Until.findObject(By.text(text)), 10_000)) { text }.click()
+        // A Compose button can expose its label on the merged accessibility node.
+        val button = device.findObject(By.desc(text))
+            ?: device.wait(Until.findObject(By.text(text)), 5_000)
+            ?: device.wait(Until.findObject(By.desc(text)), 5_000)
+        requireNotNull(button) { "버튼을 찾을 수 없습니다: $text" }.click()
         device.waitForIdle()
     }
 
     private fun capture(title: String, filename: String, output: File) {
-        requireNotNull(device.wait(Until.findObject(By.text(title)), 10_000)) { title }
+        requireNotNull(device.wait(Until.findObject(By.desc("화면 제목: $title")), 10_000)) { title }
         device.waitForIdle()
         assertTrue(device.takeScreenshot(File(output, "$filename.png")))
     }

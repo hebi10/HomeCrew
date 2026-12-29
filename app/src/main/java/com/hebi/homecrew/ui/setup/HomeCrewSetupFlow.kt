@@ -3,40 +3,40 @@ package com.hebi.homecrew.ui.setup
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -56,6 +60,8 @@ import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
 import com.hebi.homecrew.ui.components.HomeCrewTextField
 import com.hebi.homecrew.ui.screens.BorderedSection
+import com.hebi.homecrew.ui.screens.HomeCrewActionBar
+import com.hebi.homecrew.ui.screens.ScreenHeader
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
@@ -74,6 +80,7 @@ internal fun HomeCrewSetupFlow(
 ) {
     val palette = LocalHomeCrewColors.current
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableStateOf(initialStep) }
     var homeName by rememberSaveable { mutableStateOf(soloHousehold.homeName) }
@@ -109,6 +116,7 @@ internal fun HomeCrewSetupFlow(
 
     val goBack: () -> Unit = {
         if (step > 0) {
+            focus.clearFocus()
             step--
             error = null
         }
@@ -139,6 +147,8 @@ internal fun HomeCrewSetupFlow(
     )
 
     fun next() {
+        if (workingMessage != null) return
+        focus.clearFocus()
         error = null
         when (step) {
             0 -> step = 1
@@ -159,148 +169,130 @@ internal fun HomeCrewSetupFlow(
         }
     }
 
-    Scaffold(
-        containerColor = palette.background,
-        bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.surface)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(
-                        horizontal = HomeCrewDimensions.screenPadding,
-                        vertical = HomeCrewDimensions.space12
-                    ),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (step == 3 && selectedIds.isNotEmpty()) {
-                    TextButton(
-                        onClick = { finishSetup(emptyList()) },
-                        enabled = workingMessage == null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("템플릿 없이 건너뛰기")
-                    }
-                }
-                val primaryButtonLabel = when (step) {
-                    0 -> "혼자 바로 시작"
-                    1, 2 -> "다음"
-                    else -> if (selectedIds.isEmpty()) "건너뛰고 홈 보기"
-                    else "선택한 집안일로 시작"
-                }
-                HomeCrewPrimaryButton(
-                    text = primaryButtonLabel,
+    val actions: @Composable () -> Unit = {
+        HomeCrewActionBar {
+            if (step == 3 && selectedIds.isNotEmpty()) {
+                TextButton(
+                    onClick = { finishSetup(emptyList()) },
                     enabled = workingMessage == null,
-                    onClick = { if (step == 0) submitSetup(soloHousehold) else next() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = primaryButtonLabel }
-                )
-                if (step == 0) {
-                    TextButton(onClick = ::next, enabled = workingMessage == null,
-                        modifier = Modifier.fillMaxWidth()) { Text("집·구성원 설정") }
-                    if (onRestoreBackup != null) {
-                        TextButton(
-                            onClick = { openBackup.launch(arrayOf("application/json", "text/plain")) },
-                            enabled = workingMessage == null,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("백업에서 시작") }
-                    }
-                }
-                workingMessage?.let { Text(it, color = palette.muted) }
-                if (error != null) {
-                    Text(
-                        text = requireNotNull(error),
-                        color = palette.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("템플릿 없이 건너뛰기")
                 }
             }
+            val primaryButtonLabel = when (step) {
+                0 -> "혼자 바로 시작"
+                1, 2 -> "다음"
+                else -> if (selectedIds.isEmpty()) "건너뛰고 홈 보기"
+                else "선택한 집안일로 시작"
+            }
+            HomeCrewPrimaryButton(
+                text = primaryButtonLabel,
+                enabled = workingMessage == null,
+                onClick = { if (step == 0) submitSetup(soloHousehold) else next() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = primaryButtonLabel }
+            )
+            if (step == 0) {
+                TextButton(onClick = ::next, enabled = workingMessage == null,
+                    modifier = Modifier.fillMaxWidth()) { Text("집·구성원 설정") }
+                if (onRestoreBackup != null) {
+                    TextButton(
+                        onClick = { openBackup.launch(arrayOf("application/json", "text/plain")) },
+                        enabled = workingMessage == null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("백업에서 시작") }
+                }
+            }
+            workingMessage?.let { SetupFeedback(it) }
+            if (step == 0 || step == 3) error?.let { SetupFeedback(it, isError = true) }
         }
-    ) { insets ->
+    }
+
+    val fields: @Composable () -> Unit = {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(insets)
-                .verticalScroll(rememberScrollState())
-                .padding(HomeCrewDimensions.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space24)
+            modifier = Modifier.fillMaxWidth().padding(HomeCrewDimensions.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space16)
         ) {
             if (step > 0) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                val title = when (step) {
+                    1 -> "우리 집 만들기"
+                    2 -> "함께할 사람 등록"
+                    else -> "집안일을 선택하세요"
+                }
+                ScreenHeader(
+                    title = title,
+                    onBack = goBack,
+                    backEnabled = workingMessage == null
                 ) {
-                    TextButton(onClick = goBack, enabled = workingMessage == null) { Text("이전") }
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "$step / 3",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.muted
-                    )
+                    Text("$step / 3", style = MaterialTheme.typography.labelLarge, color = palette.muted)
                 }
                 LinearProgressIndicator(
                     progress = { step.toFloat() / 3f },
                     modifier = Modifier.fillMaxWidth(),
                     color = palette.ink,
-                    trackColor = palette.border
+                    trackColor = palette.subtle
                 )
             }
             when (step) {
                 0 -> {
-                    Icon(Icons.Outlined.Home, contentDescription = null, tint = palette.ink,
-                        modifier = Modifier.size(52.dp))
-                    Text("HomeCrew", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
+                    ) {
+                        Icon(Icons.Outlined.Home, contentDescription = null, modifier = Modifier.size(36.dp))
+                        Text("HomeCrew", style = MaterialTheme.typography.headlineMedium)
+                    }
                     SetupTitle(
                         title = "함께 관리하는 우리 집",
                         subtitle = "한 기기에서 오늘 할 일과 구성원별 분담을 관리합니다."
                     )
-                    listOf(
-                        "오늘의 할 일" to "남은 집안일을 한눈에 확인합니다.",
-                        "우리 집 구성원" to "가족이나 동거인에게 집안일을 배정할 수 있습니다.",
-                        "완료 현황" to "주간·월간 진행 상황을 숫자로 확인합니다."
-                    ).forEach { (title, desc) ->
-                        BorderedSection {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(title, style = MaterialTheme.typography.titleMedium)
-                                Text(desc, style = MaterialTheme.typography.bodyMedium, color = palette.muted)
+                    BorderedSection {
+                        Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
+                            listOf(
+                                "오늘의 할 일" to "남은 일을 확인하고 한 번 눌러 완료하세요.",
+                                "우리 집 구성원" to "한 사람을 지정하거나 돌아가며 맡을 수 있어요.",
+                                "완료 현황" to "한 주나 한 달 동안 끝낸 일을 확인하세요."
+                            ).forEachIndexed { index, (title, desc) ->
+                                if (index > 0) HorizontalDivider(color = palette.border)
+                                Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4)) {
+                                    Text(title, style = MaterialTheme.typography.titleMedium)
+                                    Text(desc, style = MaterialTheme.typography.bodyMedium, color = palette.muted)
+                                }
                             }
                         }
                     }
                     Text(
-                        "로그인이나 초대 없이 시작합니다. 집·구성원·집안일과 완료 기록은 이 기기에 저장되며, 다른 기기와 동기화되지 않습니다.",
-                        style = MaterialTheme.typography.bodySmall,
+                        "로그인이나 초대 없이 시작합니다. 집과 구성원, 집안일과 완료 기록은 이 기기에만 저장됩니다. 다른 기기와 동기화되지 않습니다.",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = palette.muted
                     )
                 }
                 1 -> {
-                    SetupTitle(
-                        title = "우리 집 만들기",
-                        subtitle = "집 이름을 정해 주세요. 설정은 현재 기기에만 저장됩니다."
-                    )
-                    HomeCrewTextField(
-                        label = "집 이름",
-                        value = homeName,
-                        onValueChange = {
-                            homeName = it
-                            error = null
-                        },
-                        placeholder = "우리 집",
-                        isError = houseNameError(homeName) != null
-                    )
-                    Text(
-                        "${homeName.trim().length} / 20자",
-                        color = palette.muted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text("집 이름을 정해 주세요. 이 기기에만 저장됩니다.", color = palette.muted)
+                    Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
+                        HomeCrewTextField(
+                            label = "집 이름",
+                            value = homeName,
+                            onValueChange = {
+                                homeName = it
+                                error = null
+                            },
+                            placeholder = "우리 집",
+                            isError = houseNameError(homeName) != null
+                        )
+                        Text(
+                            "${homeName.trim().length} / 20자",
+                            color = palette.muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        error?.let { SetupFeedback(it, isError = true) }
+                    }
                 }
                 2 -> {
-                    SetupTitle(
-                        title = "함께할 사람 등록",
-                        subtitle = "한 명부터 시작할 수 있습니다. 이 단계에서는 기기 내 구성원을 등록합니다."
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("이 기기에서 집안일을 함께 관리할 사람을 등록하세요. 혼자 시작해도 됩니다.", color = palette.muted)
+                    Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
                         HomeCrewTextField(
                             label = if (editingIndex >= 0) "구성원 이름 수정" else "새 구성원 이름",
                             value = memberInput,
@@ -308,8 +300,10 @@ internal fun HomeCrewSetupFlow(
                                 memberInput = it
                                 error = null
                             },
-                            placeholder = "이름 또는 별명"
+                            placeholder = "이름 또는 별명 (최대 12자)",
+                            isError = error != null
                         )
+                        error?.let { SetupFeedback(it, isError = true) }
                         HomeCrewSecondaryButton(
                             text = if (editingIndex >= 0) "이름 수정 완료" else "+ 구성원 추가",
                             onClick = {
@@ -327,6 +321,7 @@ internal fun HomeCrewSetupFlow(
                                     } else {
                                         members = members + name
                                     }
+                                    focus.clearFocus()
                                     memberInput = ""
                                     editingIndex = -1
                                 }
@@ -334,88 +329,87 @@ internal fun HomeCrewSetupFlow(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    Text("등록된 구성원 · ${members.size}명", style = MaterialTheme.typography.titleMedium)
-                    members.forEachIndexed { index, member ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, palette.border, RoundedCornerShape(4.dp))
-                                .background(palette.surface)
-                                .padding(8.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(
-                                    selected = defaultMember == member,
-                                    onClick = { defaultMember = member }
-                                )
-                                Text(
-                                    member,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                                if (defaultMember == member) {
-                                    Text(
-                                        "기본 구성원",
-                                        color = palette.muted,
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(onClick = {
-                                    memberInput = member
-                                    editingIndex = index
-                                    error = null
-                                }) { Text("수정") }
-                                TextButton(
-                                    enabled = members.size > 1,
-                                    onClick = {
-                                        members = members.filterIndexed { i, _ -> i != index }
-                                        if (defaultMember == member) defaultMember = members.first()
-                                        if (editingIndex == index) {
-                                            memberInput = ""
-                                            editingIndex = -1
-                                        } else if (editingIndex > index) editingIndex--
+                    BorderedSection {
+                        Text("등록된 구성원 · ${members.size}명", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "기본 구성원은 홈에서 처음 표시할 사람입니다.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.muted,
+                            modifier = Modifier.padding(vertical = HomeCrewDimensions.space8)
+                        )
+                        Column(Modifier.selectableGroup()) {
+                            members.forEachIndexed { index, member ->
+                                if (index > 0) HorizontalDivider(color = palette.border)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .heightIn(min = HomeCrewDimensions.touchTarget)
+                                        .selectable(
+                                            selected = defaultMember == member,
+                                            role = Role.RadioButton,
+                                            onClick = { defaultMember = member }
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = defaultMember == member, onClick = null)
+                                    Text(member, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                    if (defaultMember == member) {
+                                        Text("기본 구성원", color = palette.muted, style = MaterialTheme.typography.labelMedium)
                                     }
-                                ) { Text("삭제") }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(onClick = {
+                                        memberInput = member
+                                        editingIndex = index
+                                        error = null
+                                    }) { Text("수정") }
+                                    TextButton(
+                                        enabled = members.size > 1,
+                                        onClick = {
+                                            members = members.filterIndexed { i, _ -> i != index }
+                                            if (defaultMember == member) defaultMember = members.first()
+                                            if (editingIndex == index) {
+                                                memberInput = ""
+                                                editingIndex = -1
+                                            } else if (editingIndex > index) editingIndex--
+                                        }
+                                    ) { Text("삭제") }
+                                }
                             }
                         }
                     }
-                    Text(
-                        "기본 구성원은 홈에서 처음 표시할 사람입니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.muted
-                    )
                 }
                 else -> {
-                    SetupTitle(
-                        title = "집안일을 선택하세요",
-                        subtitle = "필요한 항목만 고를 수 있고, 선택하지 않고 시작해도 됩니다."
-                    )
+                    Text("필요한 집안일만 선택하세요. 건너뛰고 나중에 추가해도 됩니다.", color = palette.muted)
                     Text(
                         "${selectedIds.size}개 선택 · 담당자는 구성원 순서대로 지정되며 나중에 변경할 수 있습니다.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.muted
                     )
                     homeCrewTemplates.groupBy { it.category }.forEach { (category, templates) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BorderedSection {
                             Text(category, style = MaterialTheme.typography.titleMedium)
-                            templates.forEach { template ->
+                            templates.forEachIndexed { index, template ->
+                                if (index > 0) HorizontalDivider(color = palette.border)
                                 val checked = template.id in selectedIds
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .border(1.dp, palette.border, RoundedCornerShape(4.dp))
-                                        .background(palette.surface)
-                                        .clickable {
-                                            selectedIds = if (checked) selectedIds - template.id
-                                            else selectedIds + template.id
-                                        }
-                                        .heightIn(min = 64.dp)
-                                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        .heightIn(min = HomeCrewDimensions.taskRowMinHeight)
+                                        .toggleable(
+                                            value = checked,
+                                            role = Role.Checkbox,
+                                            enabled = workingMessage == null,
+                                            onValueChange = { selected ->
+                                                selectedIds = if (selected) selectedIds + template.id
+                                                else selectedIds - template.id
+                                            }
+                                        )
+                                        .padding(vertical = HomeCrewDimensions.space12),
+                                    horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Checkbox(checked = checked, onCheckedChange = null,
@@ -451,6 +445,20 @@ internal fun HomeCrewSetupFlow(
         }
     }
 
+    Surface(modifier = Modifier.fillMaxSize(), color = palette.background, contentColor = palette.ink) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+            val pinActions = maxHeight >= (if (step == 0) 440.dp else 320.dp)
+            val scroll = key(step) { rememberScrollState() }
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+                    fields()
+                    if (!pinActions) actions()
+                }
+                if (pinActions) actions()
+            }
+        }
+    }
+
     val backup = pendingBackup
     if (backup != null && onRestoreBackup != null) {
         AlertDialog(
@@ -464,6 +472,7 @@ internal fun HomeCrewSetupFlow(
                     Text(backup.household.homeName, style = MaterialTheme.typography.titleMedium)
                     Text("구성원 ${backup.household.members.size}명 · ${backup.household.members.joinToString()}")
                     Text("집안일 ${backup.rows.definitions.size}개 · 회차 기록 ${backup.rows.occurrences.size}개")
+                    Text("집안일별 알림은 복원한 뒤 각 집안일 상세에서 다시 설정하세요.", color = palette.muted)
                 }
             },
             confirmButton = {
@@ -486,6 +495,17 @@ internal fun HomeCrewSetupFlow(
             dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text("취소") } }
         )
     }
+}
+
+@Composable
+private fun SetupFeedback(text: String, isError: Boolean = false) {
+    val palette = LocalHomeCrewColors.current
+    Text(
+        text,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isError) palette.error else palette.muted
+    )
 }
 
 @Composable

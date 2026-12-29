@@ -25,7 +25,22 @@ private val LightScheme = lightColorScheme(
     onSurface = LightHomeCrewColors.ink,
     surfaceVariant = LightHomeCrewColors.subtle,
     onSurfaceVariant = LightHomeCrewColors.muted,
-    outline = LightHomeCrewColors.border,
+    outline = LightHomeCrewColors.inputBorder,
+    outlineVariant = LightHomeCrewColors.border,
+    secondary = LightHomeCrewColors.ink,
+    onSecondary = LightHomeCrewColors.surface,
+    secondaryContainer = LightHomeCrewColors.subtle,
+    onSecondaryContainer = LightHomeCrewColors.ink,
+    primaryContainer = LightHomeCrewColors.ink,
+    onPrimaryContainer = LightHomeCrewColors.surface,
+    surfaceContainer = LightHomeCrewColors.surface,
+    surfaceContainerLow = LightHomeCrewColors.surface,
+    surfaceContainerHigh = LightHomeCrewColors.surface,
+    surfaceContainerHighest = LightHomeCrewColors.subtle,
+    surfaceTint = LightHomeCrewColors.surface,
+    inverseSurface = LightHomeCrewColors.ink,
+    inverseOnSurface = LightHomeCrewColors.surface,
+    inversePrimary = LightHomeCrewColors.background,
     error = LightHomeCrewColors.error
 )
 
@@ -38,15 +53,30 @@ private val DarkScheme = darkColorScheme(
     onSurface = DarkHomeCrewColors.ink,
     surfaceVariant = DarkHomeCrewColors.subtle,
     onSurfaceVariant = DarkHomeCrewColors.muted,
-    outline = DarkHomeCrewColors.border,
+    outline = DarkHomeCrewColors.inputBorder,
+    outlineVariant = DarkHomeCrewColors.border,
+    secondary = DarkHomeCrewColors.ink,
+    onSecondary = DarkHomeCrewColors.surface,
+    secondaryContainer = DarkHomeCrewColors.subtle,
+    onSecondaryContainer = DarkHomeCrewColors.ink,
+    primaryContainer = DarkHomeCrewColors.ink,
+    onPrimaryContainer = DarkHomeCrewColors.surface,
+    surfaceContainer = DarkHomeCrewColors.surface,
+    surfaceContainerLow = DarkHomeCrewColors.surface,
+    surfaceContainerHigh = DarkHomeCrewColors.surface,
+    surfaceContainerHighest = DarkHomeCrewColors.subtle,
+    surfaceTint = DarkHomeCrewColors.surface,
+    inverseSurface = DarkHomeCrewColors.ink,
+    inverseOnSurface = DarkHomeCrewColors.surface,
+    inversePrimary = DarkHomeCrewColors.background,
     error = DarkHomeCrewColors.error
 )
 
 private val HomeCrewShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(4.dp),
-    medium = RoundedCornerShape(4.dp),
-    large = RoundedCornerShape(6.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp)
 )
 
 @Composable

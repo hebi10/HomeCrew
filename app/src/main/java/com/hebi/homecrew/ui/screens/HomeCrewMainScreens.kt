@@ -3,6 +3,8 @@ package com.hebi.homecrew.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -69,6 +71,9 @@ fun HomeCrewMainScreens(
     val operationError by viewModel.operationError.collectAsState()
     val saveState by viewModel.saveState.collectAsState()
     val currentDate by viewModel.todayState.collectAsState()
+    val retained = remember(editor?.editingId, chores, currentDate) {
+        editor?.let { retainedEditorDays(it, currentDate, chores) }.orEmpty()
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -239,12 +244,15 @@ fun HomeCrewMainScreens(
         ChorePage.MAIN -> {
             Scaffold(
                 containerColor = palette.background,
-                snackbarHost = { SnackbarHost(hostState = snackbar) },
                 bottomBar = {
-                    HomeCrewBottomBar(selectedTab = tab, onTabSelected = { tab = it })
+                    // Reserve the measured undo bar height even if the user changes tabs.
+                    Column {
+                        SnackbarHost(hostState = snackbar)
+                        HomeCrewBottomBar(selectedTab = tab, onTabSelected = { tab = it })
+                    }
                 }
             ) { contentPadding ->
-                Box(Modifier.fillMaxSize().padding(contentPadding)) {
+                Box(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding)) {
                     saveableStateHolder.SaveableStateProvider(tab.name) {
                         when (tab) {
                             HomeTab.HOME -> HomeCrewHomeScreen(
@@ -423,6 +431,8 @@ fun HomeCrewMainScreens(
                     },
                     onBack = ::requestFormBack,
                     error = formError,
+                    saving = saveState is EditorSaveState.Saving,
+                    retained = retained,
                     baseline = workloadBaseline(chores, draft, currentDate)
                 )
             }
@@ -432,6 +442,7 @@ fun HomeCrewMainScreens(
             if (draft != null) {
                 HomeCrewRepeatScreen(
                     initial = draft.repeat,
+                    retained = retained,
                     startDate = draft.startDate,
                     today = currentDate,
                     onApply = { repeat ->
@@ -452,6 +463,7 @@ fun HomeCrewMainScreens(
                     today = currentDate,
                     members = memberNames,
                     baseline = baseline,
+                    retained = retained,
                     onApply = { assignment ->
                         viewModel.editDraft { it.copy(assignment = assignment) }
                         formError = null

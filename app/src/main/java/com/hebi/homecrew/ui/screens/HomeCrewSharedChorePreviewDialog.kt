@@ -194,7 +194,9 @@ internal fun HomeCrewSharedChorePreviewDialog(
                         if (migrationPage) migrationPage = false else onClose()
                     }
                 },
-                title = { Text(if (migrationPage) "로컬 자료 이전" else if (state is SharedChorePreviewState.Ready) householdName else "공동 집안일") },
+                title = if (migrationPage) "로컬 자료 이전" else if (state is SharedChorePreviewState.Ready) householdName else "공동 집안일",
+                closeAction = !migrationPage,
+                backEnabled = completion !is SharedCompletionState.Sending && !scheduleBusy && !migrationBusy,
                 text = {
                     Column(
                         modifier = Modifier.fillMaxWidth()
@@ -382,12 +384,6 @@ internal fun HomeCrewSharedChorePreviewDialog(
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = { if (migrationPage) migrationPage = false else onClose() },
-                        enabled = completion !is SharedCompletionState.Sending && !scheduleBusy && !migrationBusy
-                    ) { Text(if (migrationPage) "뒤로" else "닫기") }
                 }
             )
         }

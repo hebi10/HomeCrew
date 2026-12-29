@@ -37,13 +37,14 @@ class ChoreEditorScreenshotTest {
     }
 
     private fun findAction(text: String): UiObject2? {
-        var node = device.wait(Until.findObject(By.text(text)), 4_000)
+        var node = device.findObject(By.desc(text))
+            ?: device.wait(Until.findObject(By.text(text)), 4_000)
             ?: device.wait(Until.findObject(By.desc(text)), 2_000)
         repeat(4) {
             if (node == null) {
                 device.swipe(
-                    device.displayWidth / 2, device.displayHeight * 3 / 4,
-                    device.displayWidth / 2, device.displayHeight / 3, 18
+                    device.displayWidth / 2, device.displayHeight * 3 / 5,
+                    device.displayWidth / 2, device.displayHeight / 4, 18
                 )
                 device.waitForIdle()
                 node = device.wait(Until.findObject(By.text(text)), 1_500)
@@ -107,13 +108,25 @@ class ChoreEditorScreenshotTest {
     private fun openEditorSubpage(description: String, title: String) {
         val finder = By.desc(description)
         var button = device.wait(Until.findObject(finder), 2_500)
-        if (button == null) {
-            device.swipe(
-                device.displayWidth / 2, device.displayHeight * 3 / 4,
-                device.displayWidth / 2, device.displayHeight / 3, 20
-            )
-            device.waitForIdle()
-            button = device.wait(Until.findObject(finder), 8_000)
+        repeat(5) {
+            if (button == null) {
+                device.swipe(
+                    device.displayWidth / 2, device.displayHeight * 3 / 5,
+                    device.displayWidth / 2, device.displayHeight / 4, 20
+                )
+                device.waitForIdle()
+                button = device.wait(Until.findObject(finder), 1_500)
+            }
+        }
+        repeat(6) {
+            if (button == null) {
+                device.swipe(
+                    device.displayWidth / 2, device.displayHeight / 4,
+                    device.displayWidth / 2, device.displayHeight * 3 / 5, 18
+                )
+                device.waitForIdle()
+                button = device.wait(Until.findObject(finder), 600)
+            }
         }
         requireNotNull(button) { "하위 화면 버튼 없음: $description" }
         device.waitForIdle()
@@ -136,16 +149,53 @@ class ChoreEditorScreenshotTest {
         error("하위 화면 전환 실패: $title")
     }
 
+    private fun weekdayBounds(days: List<String>): List<android.graphics.Rect> {
+        val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        val minimum = (48 * density).toInt()
+        repeat(10) {
+            device.waitForIdle()
+            val cells = days.map { day -> device.findObject(By.desc("${day}요일"))?.visibleBounds }
+            if (cells.all { it != null && it.height() + 1 >= minimum && it.width() + 1 >= minimum }) {
+                return cells.filterNotNull()
+            }
+            // On short screens the last row can be partially hidden by the action bar.
+            val reverse = cells.last() != null && (cells.first()?.height() ?: 0) + 1 < minimum
+            val high = device.displayHeight * 2 / 5
+            val low = device.displayHeight * 3 / 5
+            device.swipe(device.displayWidth / 2, if (reverse) high else low,
+                device.displayWidth / 2, if (reverse) low else high, 28)
+        }
+        error("요일 7개를 모두 48dp 이상의 터치 영역으로 표시하지 못했습니다.")
+    }
+
+    private fun navigateUp() {
+        val back = By.desc("뒤로")
+        repeat(6) {
+            val arrow = device.wait(Until.findObject(back), 1_000)
+            if (arrow != null) {
+                arrow.click()
+                device.waitForIdle()
+                return
+            }
+            device.swipe(
+                device.displayWidth / 2, device.displayHeight / 4,
+                device.displayWidth / 2, device.displayHeight * 3 / 5, 18
+            )
+            device.waitForIdle()
+        }
+        error("왼쪽 상단 뒤로 버튼을 찾을 수 없습니다.")
+    }
+
     private fun openEditFromDetail() {
         val editTitle = By.desc("화면 제목: 집안일 수정")
-        repeat(4) {
+        repeat(8) {
             if (device.wait(Until.findObject(editTitle), 500) != null) return
             device.waitForIdle()
             var editButton = device.wait(Until.findObject(By.text("집안일 수정")), 2_000)
             if (editButton == null) {
                 device.swipe(
-                    device.displayWidth / 2, device.displayHeight * 3 / 4,
-                    device.displayWidth / 2, device.displayHeight / 3, 18
+                    device.displayWidth / 2, device.displayHeight * 3 / 5,
+                    device.displayWidth / 2, device.displayHeight / 4, 18
                 )
                 device.waitForIdle()
                 editButton = device.wait(Until.findObject(By.text("집안일 수정")), 2_000)
@@ -203,23 +253,44 @@ class ChoreEditorScreenshotTest {
             Until.findObject(By.desc("선택됨: 반복 방식 매주")), 8_000
         )
         requireNotNull(selectedWeekly) { "주간 반복 선택이 적용되지 않았습니다." }
-        val mondayWidth = requireNotNull(findAction("월")) { "월요일 선택 버튼이 보이지 않습니다." }
-            .visibleBounds.width()
-        val sunday = requireNotNull(findAction("일")) { "일요일 선택 버튼이 보이지 않습니다." }
-        assertTrue("일요일 선택 버튼이 가로로 잘립니다.", sunday.visibleBounds.width() >= mondayWidth)
-        val defaultDay = listOf("월", "화", "수", "목", "금", "토", "일")[LocalDate.now().dayOfWeek.value - 1]
-        sunday.click()
-        if (defaultDay == "일") press("일")
+        val weekdays = listOf("월", "화", "수", "목", "금", "토", "일")
+        val bounds = weekdayBounds(weekdays)
+        val rowSizes = bounds.groupingBy { it.centerY() }.eachCount().values.toList()
+        assertTrue("요일 배치가 잘못됐습니다: $rowSizes", rowSizes == listOf(7) || rowSizes == listOf(4, 3))
+        assertTrue("일요일 선택 버튼이 가로로 잘립니다.", bounds.last().width() + 1 >= bounds.first().width())
+        val defaultDay = weekdays[LocalDate.now().dayOfWeek.value - 1]
+        press("${defaultDay}요일")
+        requireNotNull(findAction("반복할 요일을 하나 이상 선택해 주세요.")) { "빈 요일 선택 오류가 없습니다." }
+        weekdayBounds(weekdays)
+        press("${defaultDay}요일")
+        if (defaultDay != "일") press("일요일")
         screenshot("09-chore-repeat-weekly")
         press("반복 설정 적용")
         awaitScreen("집안일 추가")
         val expectedDays = if (defaultDay == "일") "일" else "$defaultDay·일"
-        requireNotNull(findAction("매주 · $expectedDays")) {
-            "일요일 반복 설정이 집안일 편집 화면에 반영되지 않았습니다."
+        val summary = By.textContains("매주 · $expectedDays")
+        var applied = device.wait(Until.findObject(summary), 1_000)
+        repeat(5) {
+            if (applied == null) {
+                device.swipe(
+                    device.displayWidth / 2, device.displayHeight * 3 / 5,
+                    device.displayWidth / 2, device.displayHeight / 4, 18
+                )
+                device.waitForIdle()
+                applied = device.wait(Until.findObject(summary), 1_000)
+            }
         }
+        requireNotNull(applied) { "일요일 반복 설정이 집안일 편집 화면에 반영되지 않았습니다." }
 
         openEditorSubpage("담당 방식 설정 열기", "담당 방식")
         screenshot("10-chore-assignment")
+        press("담당 방식: 순번제")
+        navigateUp()
+        awaitScreen("집안일 추가")
+        openEditorSubpage("담당 방식 설정 열기", "담당 방식")
+        requireNotNull(device.wait(Until.findObject(By.desc("선택됨: 담당 방식 고정 담당")), 4_000)) {
+            "적용하기 전에 취소한 담당 방식이 남아 있습니다."
+        }
         press("담당 방식: 순번제")
         requireNotNull(
             device.wait(Until.findObject(By.desc("선택됨: 담당 방식 순번제")), 8_000)
@@ -230,7 +301,7 @@ class ChoreEditorScreenshotTest {
         press("담당 방식 적용")
         awaitScreen("집안일 추가")
 
-        press("뒤로")
+        navigateUp()
         val discard = device.wait(Until.findObject(By.text("변경사항 버리기")), 2_000)
         if (discard != null) {
             discard.click()
@@ -242,20 +313,20 @@ class ChoreEditorScreenshotTest {
         screenshot("11-chore-detail")
 
         val originallyCompleted = device.wait(
-            Until.findObject(By.text("이 회차 완료 취소")), 1_000
-        ) != null
+            Until.findObject(By.text("실제 완료자: 나")), 1_000
+        ) != null || device.hasObject(By.text("이 회차 완료 취소"))
         if (originallyCompleted) press("이 회차 완료 취소")
         press("이 회차 완료 처리")
-        val undo = device.wait(Until.findObject(By.text("이 회차 완료 취소")), 8_000)
+        val undo = findAction("이 회차 완료 취소")
         requireNotNull(undo) { "선택한 회차 완료 상태가 반영되지 않습니다." }
         screenshot("11-chore-detail-completed")
 
         var history = device.wait(Until.findObject(By.text("최근 완료 기록")), 1_000)
-        repeat(6) {
+        repeat(8) {
             if (history == null) {
                 device.swipe(
-                    device.displayWidth / 2, device.displayHeight * 3 / 4,
-                    device.displayWidth / 2, device.displayHeight / 3, 18
+                    device.displayWidth / 2, device.displayHeight * 3 / 5,
+                    device.displayWidth / 2, device.displayHeight / 4, 18
                 )
                 device.waitForIdle()
                 history = device.wait(Until.findObject(By.text("최근 완료 기록")), 1_000)
@@ -266,15 +337,15 @@ class ChoreEditorScreenshotTest {
 
         val completionDate = java.time.LocalDate.now()
         val historyDescription = "회차 선택: 완료 · $completionDate"
-        val historyRow = By.clickable(true).hasDescendant(By.desc(historyDescription))
+        val historyRow = By.desc(historyDescription)
         var selectedHistory = device.wait(Until.findObject(historyRow), 1_000)
         repeat(12) {
             if (selectedHistory == null) {
                 device.swipe(
                     device.displayWidth / 2,
-                    device.displayHeight * 3 / 4,
+                    device.displayHeight * 3 / 5,
                     device.displayWidth / 2,
-                    device.displayHeight / 3,
+                    device.displayHeight / 4,
                     18
                 )
                 device.waitForIdle()
@@ -285,7 +356,8 @@ class ChoreEditorScreenshotTest {
             screenshot("error-1d-recent-completion")
             device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-recent-completion.xml"))
         }
-        requireNotNull(selectedHistory) { "최근 완료 회차를 선택할 수 없습니다: $historyDescription" }
+        requireNotNull(selectedHistory) { "최근 완료 회차를 선택할 수 없습니다: $historyDescription" }.click()
+        device.waitForIdle()
         val detailTitle = By.desc("화면 제목: 설거지")
         repeat(3) {
             if (!device.hasObject(detailTitle)) {
@@ -295,6 +367,8 @@ class ChoreEditorScreenshotTest {
             }
         }
         awaitScreen("설거지")
+        requireNotNull(device.wait(Until.findObject(By.textStartsWith("$completionDate · ")), 5_000))
+        requireNotNull(device.wait(Until.findObject(By.textStartsWith("실제 완료자: ")), 5_000))
         if (findAction("이 회차 완료 취소") == null) {
             screenshot("error-1d-selected-completion")
             device.dumpWindowHierarchy(File(outputDirectory(), "error-1d-selected-completion.xml"))
@@ -304,7 +378,7 @@ class ChoreEditorScreenshotTest {
         press("이 회차 완료 취소")
         press("이 회차 건너뛰기")
         press("건너뛰기")
-        requireNotNull(device.wait(Until.findObject(By.text("건너뜀")), 8_000)) {
+        requireNotNull(findAction("건너뛰기 취소")) {
             "선택한 회차의 건너뛰기 상태가 반영되지 않습니다."
         }
         screenshot("11-chore-detail-skipped")

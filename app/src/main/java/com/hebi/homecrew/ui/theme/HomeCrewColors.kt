@@ -11,6 +11,7 @@ data class HomeCrewColors(
     val background: Color,
     val subtle: Color,
     val border: Color,
+    val inputBorder: Color,
     val muted: Color,
     val success: Color,
     val warning: Color,
@@ -20,25 +21,27 @@ data class HomeCrewColors(
 val LightHomeCrewColors = HomeCrewColors(
     ink = Color(0xFF171717),
     surface = Color(0xFFFFFFFF),
-    background = Color(0xFFFAFAFA),
-    subtle = Color(0xFFF5F5F5),
-    border = Color(0xFFE5E5E5),
-    muted = Color(0xFF717171),
-    success = Color(0xFF24834A),
-    warning = Color(0xFFAD5D15),
-    error = Color(0xFFC52D35)
+    background = Color(0xFFF5F6F8),
+    subtle = Color(0xFFEDEFF2),
+    border = Color(0xFFDFE1E5),
+    inputBorder = Color(0xFF777C85),
+    muted = Color(0xFF5E626B),
+    success = Color(0xFF171717),
+    warning = Color(0xFF952C25),
+    error = Color(0xFFB42330)
 )
 
 val DarkHomeCrewColors = HomeCrewColors(
     ink = Color(0xFFF5F5F5),
     surface = Color(0xFF1E1E1E),
     background = Color(0xFF121212),
-    subtle = Color(0xFF262626),
-    border = Color(0xFF404040),
-    muted = Color(0xFFA3A3A3),
-    success = Color(0xFF72D49A),
-    warning = Color(0xFFFFBC78),
-    error = Color(0xFFFF8B91)
+    subtle = Color(0xFF2A2D31),
+    border = Color(0xFF41454C),
+    inputBorder = Color(0xFF969BA5),
+    muted = Color(0xFFB7BCC5),
+    success = Color(0xFFF5F5F5),
+    warning = Color(0xFFFFC0AD),
+    error = Color(0xFFFFB4B4)
 )
 
 val LocalHomeCrewColors = staticCompositionLocalOf { LightHomeCrewColors }

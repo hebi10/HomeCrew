@@ -4,6 +4,7 @@ import com.hebi.homecrew.update.PlayUpdateDialog
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,9 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hebi.homecrew.ui.components.HomeCrewEmptyState
@@ -48,6 +46,16 @@ import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import com.hebi.homecrew.ui.theme.ThemeMode
 import java.time.LocalDate
+
+internal fun remainingLabel(chores: List<DemoChore>): String {
+    val remaining = chores.count { !it.completed && !it.skipped }
+    return when {
+        chores.isEmpty() -> "오늘 배정 없음"
+        remaining > 0 -> "${remaining}개 남음"
+        chores.any { it.skipped } -> "남은 할 일 없음"
+        else -> "모두 완료"
+    }
+}
 
 @Composable
 fun HomeCrewHomeScreen(
@@ -74,18 +82,6 @@ fun HomeCrewHomeScreen(
         .sortedBy { it.completed || it.skipped }
     val others = todayChores.filter { it.definition.owner != currentMember }
         .sortedBy { it.completed || it.skipped }
-    val remaining = myChores.count { !it.completed && !it.skipped }
-    val myStatus = when {
-        myChores.isEmpty() -> "오늘 배정 없음"
-        remaining == 0 -> if (myChores.any { it.skipped }) "남은 할 일 없음" else "모두 완료"
-        else -> "${remaining}개 남음"
-    }
-    val otherRemaining = others.count { !it.completed && !it.skipped }
-    val otherStatus = when {
-        others.isEmpty() -> "오늘 배정 없음"
-        otherRemaining == 0 -> if (others.any { it.skipped }) "남은 할 일 없음" else "모두 완료"
-        else -> "${otherRemaining}개 남음"
-    }
     val overdueCount = chores.count { demoChoreStatus(it, today) == ChoreStatus.OVERDUE }
     val openSharedSpace = rememberSharedSpaceAction()
     var memberMenuOpen by remember { mutableStateOf(false) }
@@ -100,41 +96,7 @@ fun HomeCrewHomeScreen(
         verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Box {
-                        TextButton(
-                            onClick = { memberMenuOpen = true },
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.heightIn(min = HomeCrewDimensions.touchTarget).semantics {
-                                contentDescription = "화면 제목: $householdName"
-                                stateDescription = "보는 구성원 · $currentMember"
-                            },
-                        ) {
-                            Text(householdName, color = palette.ink, style = MaterialTheme.typography.headlineSmall)
-                            Icon(Icons.Outlined.KeyboardArrowDown, null, modifier = Modifier.size(20.dp))
-                        }
-                        DropdownMenu(expanded = memberMenuOpen, onDismissRequest = { memberMenuOpen = false }) {
-                            members.forEach { name ->
-                                DropdownMenuItem(
-                                    text = { Text(if (name == currentMember) "$name · 현재" else name) },
-                                    onClick = {
-                                        onMemberSelected(name)
-                                        memberMenuOpen = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        "${koreanDateLabel(today)} · 오늘",
-                        color = palette.muted,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+            ScreenHeader(title = householdName) {
                 IconButton(onClick = onOpenSettings) {
                     Icon(Icons.Outlined.Settings, contentDescription = "집 및 앱 설정")
                 }
@@ -148,6 +110,38 @@ fun HomeCrewHomeScreen(
                         themeIcon,
                         contentDescription = "테마 전환 · 현재 ${themeMode.label}"
                     )
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "${koreanDateLabel(today)} · 오늘",
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    color = palette.muted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Box {
+                    TextButton(
+                        onClick = { memberMenuOpen = true },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.heightIn(min = HomeCrewDimensions.touchTarget)
+                    ) {
+                        Text("보는 구성원 · $currentMember", modifier = Modifier.weight(1f, fill = false))
+                        Icon(Icons.Outlined.KeyboardArrowDown, null, modifier = Modifier.size(20.dp))
+                    }
+                    DropdownMenu(expanded = memberMenuOpen, onDismissRequest = { memberMenuOpen = false }) {
+                        members.forEach { name ->
+                            DropdownMenuItem(
+                                text = { Text(if (name == currentMember) "$name · 현재" else name) },
+                                onClick = {
+                                    onMemberSelected(name)
+                                    memberMenuOpen = false
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -171,21 +165,24 @@ fun HomeCrewHomeScreen(
             return@LazyColumn
         }
         item {
-            HomeCrewProgressCard(summary.completed, summary.total, showHouse = true)
+            HomeCrewProgressCard(summary.completed, summary.total)
         }
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = HomeCrewDimensions.space12),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4)
+                ) {
                     Text(
                         if (currentMember == "나") "내 할 일" else "${currentMember}의 할 일",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        myStatus,
+                        remainingLabel(myChores),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.muted
                     )
@@ -220,7 +217,6 @@ fun HomeCrewHomeScreen(
                     today = today,
                     onToggle = { onToggle(task.id) },
                     onDetails = { onDetails(task) },
-                    useHomeCard = true,
                 )
             }
         }
@@ -228,7 +224,7 @@ fun HomeCrewHomeScreen(
             item {
                 SectionHeading(
                     "다른 구성원의 집안일",
-                    otherStatus
+                    remainingLabel(others)
                 )
             }
             if (others.isEmpty()) {
@@ -247,7 +243,6 @@ fun HomeCrewHomeScreen(
                         today = today,
                         onToggle = { onToggle(task.id) },
                         onDetails = { onDetails(task) },
-                        useHomeCard = true,
                     )
                 }
             }

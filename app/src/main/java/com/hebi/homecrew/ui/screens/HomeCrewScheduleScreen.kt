@@ -1,7 +1,15 @@
 package com.hebi.homecrew.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -46,8 +54,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hebi.homecrew.ui.components.HomeCrewFilterChip
@@ -90,6 +96,11 @@ internal fun scheduleDaySummaries(chores: List<DemoChore>): Map<LocalDate, Sched
     chores.groupBy { it.date }.mapValues { (_, tasks) ->
         ScheduleDaySummary(tasks.size, tasks.count { it.completed })
     }
+
+internal fun scheduleWeek(selected: LocalDate): List<LocalDate> {
+    val start = weekStart(selected)
+    return List(7) { start.plusDays(it.toLong()) }
+}
 
 internal fun movedScheduleDate(
     date: LocalDate,
@@ -144,7 +155,7 @@ fun HomeCrewScheduleScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .border(1.dp, palette.border, RoundedCornerShape(4.dp))
+                    .background(palette.subtle, MaterialTheme.shapes.small)
                     .selectableGroup()
                     .padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -155,8 +166,8 @@ fun HomeCrewScheduleScreen(
                         modifier = Modifier.weight(1f)
                             .heightIn(min = HomeCrewDimensions.touchTarget)
                             .background(
-                                if (active) palette.ink else palette.surface,
-                                RoundedCornerShape(2.dp)
+                                if (active) palette.ink else palette.subtle,
+                                MaterialTheme.shapes.extraSmall
                             )
                             .selectable(selected = active, onClick = { mode = option }, role = Role.Tab)
                             .semantics {
@@ -188,7 +199,8 @@ fun HomeCrewScheduleScreen(
                 }
                 Text(
                     dateRange,
-                    modifier = Modifier.testTag("homecrew_schedule_period"),
+                    modifier = Modifier.weight(1f).testTag("homecrew_schedule_period"),
+                    textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleMedium
                 )
                 IconButton(
@@ -197,6 +209,18 @@ fun HomeCrewScheduleScreen(
                     }
                 ) {
                     Icon(Icons.Outlined.ChevronRight, contentDescription = "다음 기간")
+                }
+            }
+        }
+        if (mode != CalendarMode.DAY) {
+            item {
+                CalendarDays(selected, mode) {
+                    val selectDay: (LocalDate) -> Unit = { selectedEpoch = it.toEpochDay() }
+                    if (mode == CalendarMode.MONTH) {
+                        CalendarMonthGrid(selected, today, summaries, selectDay)
+                    } else {
+                        CalendarWeekStrip(selected, today, summaries, selectDay)
+                    }
                 }
             }
         }
@@ -221,26 +245,6 @@ fun HomeCrewScheduleScreen(
                     }
                 }
             }
-        }
-        when (mode) {
-            CalendarMode.MONTH -> item {
-                CalendarMonthGrid(
-                    selected = selected,
-                    today = today,
-                    summaries = summaries,
-                    onSelect = { selectedEpoch = it.toEpochDay() }
-                )
-            }
-            CalendarMode.WEEK -> item {
-                CalendarWeekList(
-                    selected = selected,
-                    today = today,
-                    summaries = summaries,
-                    chores = visibleChores,
-                    onSelect = { selectedEpoch = it.toEpochDay() }
-                )
-            }
-            CalendarMode.DAY -> Unit
         }
     }
     val details: LazyListScope.() -> Unit = {
@@ -306,13 +310,14 @@ fun HomeCrewScheduleScreen(
             }
         }
     }
-    val padding = PaddingValues(
-        horizontal = HomeCrewDimensions.screenPadding,
-        vertical = HomeCrewDimensions.space16
-    )
     val space = Arrangement.spacedBy(HomeCrewDimensions.space8)
     BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-        val split = useSchedulePanes(maxWidth.value, androidx.compose.ui.platform.LocalDensity.current.fontScale, mode)
+        val split = useSchedulePanes(maxWidth.value, LocalDensity.current.fontScale, mode)
+        val paneWidth = if (split) maxWidth / 2 else maxWidth
+        val padding = PaddingValues(
+            horizontal = if (paneWidth < 376.dp) HomeCrewDimensions.space12 else HomeCrewDimensions.screenPadding,
+            vertical = HomeCrewDimensions.space16
+        )
         Row(Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = padding, verticalArrangement = space
@@ -335,50 +340,76 @@ fun HomeCrewScheduleScreen(
 }
 
 @Composable
-private fun CalendarWeekList(
+private fun CalendarDays(
+    selected: LocalDate,
+    mode: CalendarMode,
+    content: @Composable () -> Unit
+) {
+    // Scroll the calendar as a whole, so weekday headers always line up with dates.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val minCell = maxOf(HomeCrewDimensions.touchTarget, (36 * density.fontScale).dp)
+        val gridWidth = maxOf(maxWidth, minCell * 7)
+        val scroll = rememberScrollState()
+        val viewport = maxWidth
+        LaunchedEffect(selected, mode, gridWidth, viewport, scroll.maxValue) {
+            if (scroll.maxValue == Int.MAX_VALUE) return@LaunchedEffect
+            val center = gridWidth * ((selected.dayOfWeek.value - 0.5f) / 7f)
+            val offset = with(density) { (center - viewport / 2).roundToPx() }
+            scroll.scrollTo(offset.coerceIn(0, scroll.maxValue))
+        }
+        Box(Modifier.horizontalScroll(scroll)) {
+            Box(Modifier.width(gridWidth)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun CalendarWeekStrip(
     selected: LocalDate,
     today: LocalDate,
     summaries: Map<LocalDate, ScheduleDaySummary>,
-    chores: List<DemoChore>,
     onSelect: (LocalDate) -> Unit
 ) {
     val palette = LocalHomeCrewColors.current
-    val start = weekStart(selected)
-    Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4)) {
-        repeat(7) { index ->
-            val day = start.plusDays(index.toLong())
-            val highlighted = selected == day
+    val dateSize = maxOf(36.dp, (28 * LocalDensity.current.fontScale).dp)
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        scheduleWeek(selected).forEach { day ->
+            val active = day == selected
             val summary = summaries[day] ?: ScheduleDaySummary(0, 0)
-            val tasks = tasksForDay(chores, day)
-            val preview = tasks.take(2).joinToString(" · ") { it.definition.name }
-            val title = if (tasks.isEmpty()) "예정 없음" else preview +
-                if (tasks.size > 2) " 외 ${tasks.size - 2}개" else ""
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = HomeCrewDimensions.touchTarget)
-                    .background(if (highlighted || day == today) palette.subtle else palette.surface, RoundedCornerShape(4.dp))
-                    .border(1.dp, if (highlighted) palette.ink else palette.border, RoundedCornerShape(4.dp))
-                    .clickable { onSelect(day) }
+            Column(
+                modifier = Modifier.weight(1f)
+                    .selectable(active, role = Role.RadioButton, onClick = { onSelect(day) })
                     .semantics {
-                        contentDescription = "${koreanDateLabel(day)}, 집안일 ${summary.total}개, 완료 ${summary.completed}개${if (day == today) ", 오늘" else ""}"
-                        this.selected = highlighted
+                        contentDescription = "${koreanDateLabel(day)}${if (day == today) ", 오늘" else ""}, " +
+                            "집안일 ${summary.total}개, 완료 ${summary.completed}개"
                     }
-                    .padding(horizontal = HomeCrewDimensions.space12, vertical = HomeCrewDimensions.space8),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${day.dayOfMonth}", style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (highlighted || day == today) FontWeight.Bold else FontWeight.Medium)
-                    Text(weekdayLabel(day), style = MaterialTheme.typography.bodySmall, color = palette.muted)
+                Text(
+                    if (day == today) "오늘" else weekdayLabel(day),
+                    color = if (day == today) palette.ink else palette.muted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Box(
+                    modifier = Modifier.size(dateSize).clip(CircleShape)
+                        .then(if (active) Modifier.background(palette.ink) else Modifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        day.dayOfMonth.toString(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) palette.surface else palette.ink
+                    )
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        color = if (tasks.isEmpty()) palette.muted else palette.ink)
-                    Text("집안일 ${summary.total}개 · 완료 ${summary.completed}개",
-                        style = MaterialTheme.typography.bodySmall, color = palette.muted)
-                }
-                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = palette.muted)
+                Box(
+                    Modifier.size(5.dp).then(
+                        if (summary.total > 0) Modifier.background(palette.ink, CircleShape) else Modifier
+                    )
+                )
             }
         }
     }
@@ -412,7 +443,7 @@ private fun CalendarMonthGrid(
         repeat(cells / 7) { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.Start
             ) {
                 repeat(7) { column ->
                     val dayNumber = row * 7 + column - leading + 1
@@ -428,7 +459,7 @@ private fun CalendarMonthGrid(
                                 .heightIn(min = 56.dp)
                                 .background(
                                     if (highlighted) palette.ink else if (day == today) palette.subtle else palette.surface,
-                                    RoundedCornerShape(3.dp)
+                                    RoundedCornerShape(6.dp)
                                 )
                                 .clickable { onSelect(day) }
                                 .semantics {
@@ -441,14 +472,14 @@ private fun CalendarMonthGrid(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                "${day.dayOfMonth}",
+                                if (day == today) "${day.dayOfMonth}일" else day.dayOfMonth.toString(),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (day == today) FontWeight.Bold else FontWeight.Normal,
                                 color = foreground
                             )
                             Text(
                                 summary.statusLabel,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = if (highlighted) foreground else palette.muted
                             )
                         }

@@ -25,6 +25,8 @@ internal data class ChoreListSelection(
     val repeat: ChoreListRepeatFilter = ChoreListRepeatFilter.ALL,
     val sort: ChoreListSort = ChoreListSort.NAME
 ) {
+    fun withoutDetails(): ChoreListSelection = ChoreListSelection(query = query, status = status)
+
     val hasFilters: Boolean
         get() = query.isNotBlank() || category != CHORE_LIST_ALL ||
             status != CHORE_LIST_ALL || member != ALL_SCHEDULE_MEMBERS ||

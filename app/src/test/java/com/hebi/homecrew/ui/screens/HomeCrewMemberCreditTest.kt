@@ -22,6 +22,40 @@ class HomeCrewMemberCreditTest {
     }
 
     @Test
+    fun weekendSummarySeparatesFullWeekFromTodayAndRestoresTheChartOnUndo() {
+        val saturday = LocalDate.of(2026, 12, 12)
+        val dishes = done.copy(date = saturday)
+        val tomorrow = DemoChore("two", definition, saturday.plusDays(1))
+        val week = tasksForWeek(listOf(dishes, tomorrow), saturday)
+        val all = summaryFor(week)
+        val soFar = summaryFor(week.filterNot { it.date.isAfter(saturday) })
+
+        assertEquals(2, all.total)
+        assertEquals(50, all.percent)
+        assertEquals(1, soFar.total)
+        assertEquals(100, soFar.percent)
+        assertEquals(listOf(0, 0, 0, 0, 0, 1, 0), periodCompletionCounts(saturday, StatisticsPeriod.WEEK, week))
+        val undone = listOf(dishes.copy(completed = false, completedBy = null), tomorrow)
+        assertEquals(List(7) { 0 }, periodCompletionCounts(saturday, StatisticsPeriod.WEEK, undone))
+        assertEquals(0, memberWorkload(undone, "B").actual)
+    }
+
+    @Test
+    fun sixWeekMonthIncludesItsLastDayButDoesNotCountSkippedOrAdjacentDates() {
+        val first = LocalDate.of(2026, 11, 1)
+        val chores = listOf(
+            done.copy(date = first),
+            DemoChore("skipped", definition, first.plusDays(1), skippedAtEpochMillis = 1L),
+            done.copy(id = "last", date = first.plusDays(29)),
+            done.copy(id = "outside", date = first.plusDays(30))
+        )
+        val month = tasksForMonth(chores, first)
+        assertEquals(listOf(1, 0, 0, 0, 0, 1), periodCompletionCounts(first, StatisticsPeriod.MONTH, chores))
+        assertEquals(3, summaryFor(month).total)
+        assertEquals(0, overdueCount(month, first.plusDays(29)))
+    }
+
+    @Test
     fun skipAndFutureDoNotAddOverdueAndAllCanBeAMemberName() {
         val yesterday = DemoChore("two", definition, today.minusDays(1))
         val tasks = listOf(done, yesterday, yesterday.copy(id = "skip", skippedAtEpochMillis = 1L),

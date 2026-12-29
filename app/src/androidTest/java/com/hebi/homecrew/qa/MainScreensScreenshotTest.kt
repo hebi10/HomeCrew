@@ -122,6 +122,27 @@ class MainScreensScreenshotTest {
         device.waitForIdle()
     }
 
+    private fun assertWeeklyChartFitsAboveActions() {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val density = resources.displayMetrics.density
+        // Larger fonts use a scrollable layout. Check the complete axis on a regular phone.
+        if (resources.configuration.fontScale > 1f || device.displayHeight / density < 800f ||
+            device.displayWidth / density < 360f) return
+        device.waitForIdle()
+        val boundary = (device.findObject(By.text("실행 취소"))
+            ?: requireNotNull(device.findObject(By.desc("통계 탭")))).visibleBounds.top
+        val columns = device.findObjects(By.desc(java.util.regex.Pattern.compile("[월화수목금토일]요일 완료 [0-9]+건")))
+        assertTrue("요일별 완료 통계 7개가 모두 보여야 합니다.", columns.size == 7)
+        // The bar (64dp) and both 20sp text lines must be inside the scroll viewport.
+        for (column in columns) {
+            val bounds = column.visibleBounds
+            assertTrue(
+                "통계의 요일 또는 건수가 가려졌습니다: $bounds, 하단 동작 위치 $boundary",
+                bounds.bottom <= boundary && bounds.height() / density >= 104f
+            )
+        }
+    }
+
     private fun screenshot(name: String) {
         val directory = qaDirectory()
         device.waitForIdle()
@@ -157,10 +178,10 @@ class MainScreensScreenshotTest {
         assertNull("과거 시연 안내가 표시되면 안 됩니다.", device.findObject(By.textContains("현재 시연용")))
         screenshot("00-setup-intro")
         start.click()
-        awaitText("우리 집 만들기")
+        awaitScreenTitle("우리 집 만들기")
         screenshot("00-setup-household")
         tapButton("다음")
-        awaitText("함께할 사람 등록")
+        awaitScreenTitle("함께할 사람 등록")
         if (InstrumentationRegistry.getArguments().getString("captureDesignTabs") == "true") {
             val input = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 8_000)
             requireNotNull(input) { "디자인 QA 구성원 입력란이 없습니다." }.text = "Jimin"
@@ -169,7 +190,7 @@ class MainScreensScreenshotTest {
         }
         screenshot("00-setup-members")
         tapButton("다음")
-        awaitText("집안일을 선택하세요")
+        awaitScreenTitle("집안일을 선택하세요")
         assertNull("템플릿의 오래된 시연 문구를 제거해야 합니다.", device.findObject(By.textContains("시연 데이터")))
         requireNotNull(device.wait(Until.findObject(By.textStartsWith("0개 선택")), 8_000)) {
             "새 설정에서는 집안일이 미리 선택되면 안 됩니다."
@@ -187,7 +208,8 @@ class MainScreensScreenshotTest {
         awaitScreenTitle("우리 집")
         assertNull("개발용 갤러리는 사용자 홈에 표시하면 안 됩니다.", device.findObject(By.desc("1-A 디자인 시스템 보기")))
         assertNull("홈에 중복 저장 안내를 표시하면 안 됩니다.", device.findObject(By.textContains("다른 기기와 동기화되지 않습니다")))
-        awaitText("오늘의 진행률")
+        awaitText("보는 구성원 · 나")
+        awaitText("우리 집 오늘의 진행률")
         awaitText("집안일 추가")
         screenshot("01-home-light")
 
@@ -237,11 +259,22 @@ class MainScreensScreenshotTest {
         tapButton("필터 및 정렬")
         awaitText("카테고리")
         screenshot("03-chores-filters-expanded")
+        tapButton("주방")
+        val apply = By.text(java.util.regex.Pattern.compile("결과 [0-9]+건 보기"))
+        requireNotNull(device.wait(Until.findObject(apply), 5_000)).click()
+        val removeKitchen = By.desc("카테고리 주방 해제")
+        requireNotNull(device.wait(Until.findObject(removeKitchen), 5_000))
         tapButton("필터 및 정렬")
+        tapButton("상세 조건 초기화")
+        device.pressBack()
+        assertTrue("상세 조건이 닫히지 않았습니다.", device.wait(Until.gone(By.desc("필터 닫기")), 5_000))
+        assertTrue("취소한 조건이 적용됐습니다.", device.wait(Until.hasObject(removeKitchen), 5_000))
+        requireNotNull(device.findObject(removeKitchen)).click()
+        assertTrue(device.wait(Until.gone(removeKitchen), 5_000))
         tapButton("완료")
-        awaitText("필터 초기화")
+        awaitText("모두 지우기")
         screenshot("03-chores-status-filter")
-        tapButton("필터 초기화")
+        tapButton("모두 지우기")
         awaitText("등록된 집안일")
 
         tapTab("통계")
@@ -274,11 +307,22 @@ class MainScreensScreenshotTest {
             }
             requireNotNull(overview) { "구성원별 전체 현황이 표시되지 않습니다." }
             screenshot("05-home-member-overview")
+            // Tabs restore their own scroll positions. Leave the title visible for the theme checks.
+            val title = By.desc("화면 제목: 우리 집")
+            repeat(8) {
+                if (!device.hasObject(title)) {
+                    device.swipe(device.displayWidth / 2, device.displayHeight / 3,
+                        device.displayWidth / 2, device.displayHeight * 3 / 4, 18)
+                    device.waitForIdle()
+                }
+            }
+            assertTrue("홈 상단으로 돌아오지 못했습니다.", device.hasObject(title))
         }
 
         tapTab("통계")
         awaitScreenTitle("통계")
         awaitText("완료율")
+        assertWeeklyChartFitsAboveActions()
         screenshot("06-stats-after-completion")
 
         tapTab("홈")

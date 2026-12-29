@@ -127,7 +127,8 @@ internal fun HomeCrewStagedMigrationManager(
 
     HomeCrewManagementPage(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text("대용량 이전 관리") },
+        title = "대용량 이전 관리",
+        backEnabled = !busy,
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
@@ -180,8 +181,7 @@ internal fun HomeCrewStagedMigrationManager(
                 if (busy) Text("서버 요청 중…")
                 message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-        },
-        confirmButton = { TextButton(enabled = !busy, onClick = onClose) { Text("닫기") } }
+        }
     )
     confirm?.let { action ->
         AlertDialog(
