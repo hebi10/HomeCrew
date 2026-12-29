@@ -1,10 +1,11 @@
 package com.hebi.homecrew.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,8 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hebi.homecrew.ui.components.HomeCrewFilterChip
@@ -75,7 +80,6 @@ fun HomeCrewStatsScreen(
     val memberPoints = members.associateWith { memberWorkload(periodChores, it) }
     val maxPoints = memberPoints.values.maxOfOrNull { maxOf(it.assigned, it.actual) }?.coerceAtLeast(1) ?: 1
     val overdue = overdueCount(visibleChores, today)
-    val periodLabel = if (period == StatisticsPeriod.WEEK) "이번 주" else "이번 달"
     val unattributed = periodChores.count { it.completed && (it.completedBy == null || it.completedBy !in members) }
 
     LazyColumn(
@@ -88,7 +92,7 @@ fun HomeCrewStatsScreen(
     ) {
         item { ScreenHeader("통계", "집안일 완료 및 업무량") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
                 StatisticsPeriod.entries.forEach { choice ->
                     HomeCrewFilterChip(
                         label = choice.label,
@@ -121,26 +125,28 @@ fun HomeCrewStatsScreen(
             )
         }
         item {
-            BorderedSection {
-                Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
-                    Text("완료율", style = MaterialTheme.typography.labelLarge, color = palette.muted)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (summary.total == 0) "–" else "${summary.percent}%",
-                            style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                        Text("${summary.completed} / ${summary.total}회", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    LinearProgressIndicator(progress = { summary.percent.coerceIn(0, 100) / 100f },
-                        modifier = Modifier.fillMaxWidth().height(7.dp), color = palette.success, trackColor = palette.border)
-                    Text(
-                        "$periodLabel 전체 ${summary.completed}/${summary.total}건 · 오늘까지 ${toDate.completed}/${toDate.total}건",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text("지난 미완료 ${overdue}건 · 건너뜀 ${summary.skipped}건",
-                        style = MaterialTheme.typography.bodySmall, color = palette.muted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
-                        SummaryStatCard("배정 업무량", "${summary.assignedPoints}점", Modifier.weight(1f))
-                        val actual = activeMember?.let { memberPoints[it]?.actual } ?: summary.completedPoints
-                        SummaryStatCard(if (activeMember == null) "완료 업무량" else "직접 완료", "${actual}점", Modifier.weight(1f))
+            CompletionOverview(
+                period = period,
+                summary = summary,
+                toDate = toDate,
+                overdue = overdue,
+                personalPoints = activeMember?.let { memberPoints[it]?.actual }
+            )
+        }
+        if (visibleChores.isNotEmpty()) {
+            item {
+                BorderedSection {
+                    Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
+                        SectionHeading(
+                            if (period == StatisticsPeriod.WEEK) "요일별 완료 현황" else "주차별 완료 현황",
+                            "단위 · 건"
+                        )
+                        PeriodBarChart(
+                            today = today,
+                            period = period,
+                            chores = visibleChores,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -148,35 +154,16 @@ fun HomeCrewStatsScreen(
         item {
             BorderedSection {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SectionHeading(if (period == StatisticsPeriod.WEEK) "요일별 완료 현황" else "주차별 완료 현황")
-                    PeriodBarChart(
-                        today = today,
-                        period = period,
-                        chores = visibleChores,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        if (period == StatisticsPeriod.WEEK) "막대는 월~일 각 날짜의 완료 건수입니다." else
-                            "막대는 이번 달 각 주차에 예정된 회차 중 완료한 건수입니다.",
-                        color = palette.muted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        }
-        item {
-            BorderedSection {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SectionHeading("구성원별 분담")
+                    SectionHeading("구성원별 분담", "전체")
                     Text("배정은 맡은 일, 직접 완료는 다른 사람을 도와준 일까지 합한 점수입니다.",
                         style = MaterialTheme.typography.bodySmall, color = palette.muted)
                     if (unattributed > 0) {
-                        Text("완료자가 기록되지 않은 ${unattributed}건은 개인 점수에서 제외했습니다.",
+                        Text("완료자를 확인할 수 없는 ${unattributed}건은 개인 점수에서 제외했습니다.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                     memberPoints.forEach { (name, points) ->
                         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -188,14 +175,22 @@ fun HomeCrewStatsScreen(
                             }
                             LinearProgressIndicator(
                                 progress = { points.assigned.toFloat() / maxPoints },
-                                modifier = Modifier.fillMaxWidth().height(7.dp),
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clearAndSetSemantics {},
                                 color = palette.ink,
-                                trackColor = palette.border
+                                trackColor = palette.subtle,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {}
                             )
                             Text("맡은 일 중 완료 ${points.doneAssigned}점 · 직접 완료 ${points.actual}점",
                                 style = MaterialTheme.typography.bodySmall, color = palette.muted)
-                            LinearProgressIndicator(progress = { points.actual.toFloat() / maxPoints },
-                                modifier = Modifier.fillMaxWidth().height(5.dp), color = palette.success, trackColor = palette.border)
+                            LinearProgressIndicator(
+                                progress = { points.actual.toFloat() / maxPoints },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clearAndSetSemantics {},
+                                color = palette.ink,
+                                trackColor = palette.subtle,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {}
+                            )
                         }
                     }
                 }
@@ -219,14 +214,86 @@ fun HomeCrewStatsScreen(
         }
         item {
             Text(
-                "업무량은 집안일 난이도(1~5점)의 합계입니다. 실제 소요 시간과 같지는 않습니다.",
+                "업무량은 집안일마다 정한 1~5점을 더한 값입니다.",
                 color = palette.muted,
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        if (visibleChores.isEmpty()) {
-            item {
-                EmptyResult("배정된 집안일이 없습니다", "다른 구성원이나 기간을 선택해 보세요.")
+    }
+}
+
+@Composable
+private fun CompletionOverview(
+    period: StatisticsPeriod,
+    summary: ChoreSummary,
+    toDate: ChoreSummary,
+    overdue: Int,
+    personalPoints: Int?
+) {
+    val palette = LocalHomeCrewColors.current
+    BorderedSection {
+        Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
+            Text("완료율", style = MaterialTheme.typography.labelLarge, color = palette.muted)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    if (summary.total == 0) "–" else "${summary.percent}%",
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                if (summary.total > 0) {
+                    Text(
+                        "${summary.completed} / ${summary.total}건",
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        color = palette.muted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            if (summary.total == 0) {
+                Text("배정된 집안일이 없습니다", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "다른 구성원이나 기간을 선택해 보세요.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.muted
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { summary.percent.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(7.dp),
+                    color = palette.ink,
+                    trackColor = palette.subtle,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {}
+                )
+                Text(
+                    "${period.label} 전체 ${summary.completed}/${summary.total}건 · 오늘까지 ${toDate.completed}/${toDate.total}건",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "지난 미완료 ${overdue}건 · 건너뜀 ${summary.skipped}건",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted
+                )
+            }
+            // A member may have helped others even when nothing was assigned to them.
+            val assigned = "${summary.assignedPoints}점"
+            val label = if (personalPoints == null) "완료 업무량" else "직접 완료"
+            val finished = "${personalPoints ?: summary.completedPoints}점"
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                if (maxWidth >= (252 * scale).dp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
+                        SummaryStatCard("배정 업무량", assigned, Modifier.weight(1f))
+                        SummaryStatCard(label, finished, Modifier.weight(1f))
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)) {
+                        SummaryStatCard("배정 업무량", assigned, Modifier.fillMaxWidth())
+                        SummaryStatCard(label, finished, Modifier.fillMaxWidth())
+                    }
+                }
             }
         }
     }
@@ -236,27 +303,38 @@ fun HomeCrewStatsScreen(
 private fun SummaryStatCard(
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier
 ) {
     val palette = LocalHomeCrewColors.current
     Column(
         modifier = modifier
-            .border(1.dp, palette.border, RoundedCornerShape(4.dp))
-            .background(palette.surface, RoundedCornerShape(4.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(palette.subtle, MaterialTheme.shapes.small)
+            .padding(HomeCrewDimensions.space12)
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4)
     ) {
-        Text(
-            label,
-            color = palette.muted,
-            style = MaterialTheme.typography.bodySmall
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
+        Text(label, color = palette.muted, style = MaterialTheme.typography.bodySmall)
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
     }
+}
+
+internal fun periodCompletionCounts(
+    today: LocalDate,
+    period: StatisticsPeriod,
+    chores: List<DemoChore>
+): List<Int> {
+    val weekly = period == StatisticsPeriod.WEEK
+    val first = if (weekly) weekStart(today) else today.withDayOfMonth(1)
+    val last = if (weekly) first.plusDays(6) else today.withDayOfMonth(today.lengthOfMonth())
+    val monday = weekStart(first).toEpochDay()
+    val buckets = if (weekly) 7 else (last.toEpochDay() - monday).toInt() / 7 + 1
+    val counts = IntArray(buckets)
+    for (chore in chores) {
+        if (!chore.completed || chore.date.isBefore(first) || chore.date.isAfter(last)) continue
+        val offset = (chore.date.toEpochDay() - monday).toInt()
+        counts[if (weekly) offset else offset / 7]++
+    }
+    return counts.asList()
 }
 
 @Composable
@@ -267,60 +345,80 @@ private fun PeriodBarChart(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalHomeCrewColors.current
-    val start = if (period == StatisticsPeriod.WEEK) weekStart(today) else today.withDayOfMonth(1)
-    val bucketCount = if (period == StatisticsPeriod.WEEK) 7 else
-        ((today.lengthOfMonth() + start.dayOfWeek.value - 2) / 7) + 1
-    val counts = (0 until bucketCount).map { index ->
-        chores.count { chore ->
-            if (!chore.completed) false else if (period == StatisticsPeriod.WEEK) {
-                chore.date == start.plusDays(index.toLong())
-            } else {
-                val weekIndex = (chore.date.dayOfMonth + start.dayOfWeek.value - 2) / 7
-                weekIndex == index
-            }
-        }
-    }
+    val counts = periodCompletionCounts(today, period, chores)
     val maxCount = counts.maxOrNull()?.coerceAtLeast(1) ?: 1
-
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        counts.forEachIndexed { index, count ->
-            val barHeight = (count.toFloat() / maxCount * 80).dp
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    "${count}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted
-                )
-                Box(
-                    modifier = Modifier.height(82.dp),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    if (count > 0) {
+    val weekly = period == StatisticsPeriod.WEEK
+    val start = weekStart(today)
+    BoxWithConstraints(modifier) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val cellWidth = maxOf(if (weekly) 26 else 36, maxCount.toString().length * 10 + 8)
+        val stacked = maxWidth < (cellWidth * counts.size * scale).dp
+        val spacing = Arrangement.spacedBy(HomeCrewDimensions.space8)
+        if (stacked) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = spacing) {
+                counts.forEachIndexed { index, count ->
+                    val label = if (weekly) weekdayLabel(start.plusDays(index.toLong())) else "${index + 1}주"
+                    Row(
+                        modifier = Modifier.fillMaxWidth().barDescription(label, count, weekly),
+                        horizontalArrangement = spacing,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(
+                            progress = { count.toFloat() / maxCount },
+                            modifier = Modifier.weight(1f).height(6.dp),
+                            color = palette.ink,
+                            trackColor = palette.subtle,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
+                        )
+                        Text("${count}건", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                counts.forEachIndexed { index, count ->
+                    val label = if (weekly) weekdayLabel(start.plusDays(index.toLong())) else "${index + 1}주"
+                    Column(
+                        modifier = Modifier.weight(1f).barDescription(label, count, weekly),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            count.toString(),
+                            modifier = Modifier.padding(bottom = HomeCrewDimensions.space4),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
+                        )
                         Box(
-                            Modifier
-                                .fillMaxWidth(0.56f)
-                                .height(barHeight)
-                                .background(palette.success, RoundedCornerShape(2.dp))
+                            modifier = Modifier.fillMaxWidth().height(80.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            if (count > 0) {
+                                Box(
+                                    Modifier.fillMaxWidth(0.52f)
+                                        .height((count.toFloat() / maxCount * 80).coerceAtLeast(1f).dp)
+                                        .background(palette.ink, RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = palette.border)
+                        Text(
+                            label,
+                            modifier = Modifier.padding(top = HomeCrewDimensions.space4),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted
                         )
                     }
                 }
-                Text(
-                    if (period == StatisticsPeriod.WEEK) weekdayLabel(start.plusDays(index.toLong())) else "${index + 1}주",
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted
-                )
             }
         }
     }
+}
+
+private fun Modifier.barDescription(label: String, count: Int, weekly: Boolean) = clearAndSetSemantics {
+    val bucket = if (weekly) "${label}요일" else "${label}차"
+    contentDescription = "$bucket 완료 ${count}건"
 }
 
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
