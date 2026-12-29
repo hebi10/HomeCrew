@@ -25,6 +25,8 @@ import com.hebi.homecrew.data.auth.GoogleSignIn
 import com.hebi.homecrew.data.auth.SharedDeletionState
 import com.hebi.homecrew.ui.screens.HomeCrewAccountDeletionReviewDialog
 import com.hebi.homecrew.ui.screens.HomeCrewSharedChorePreviewDialog
+import com.hebi.homecrew.ui.screens.HomeCrewSharedWorkspace
+import com.hebi.homecrew.ui.theme.ThemeMode
 import com.hebi.homecrew.ui.screens.HomeCrewSharedMemberManager
 import com.hebi.homecrew.ui.screens.HomeCrewStagedMigrationManager
 import com.hebi.homecrew.ui.screens.sharedChoreToday
@@ -46,7 +48,7 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
     @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(activityRule)
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
-    private enum class Page { OWNER, MEMBER, CHORES, STAGE, DELETION }
+    private enum class Page { OWNER, MEMBER, CHORES, STAGE, DELETION, BOARD }
     private val owner = RemoteHouseholdMember("qa-owner", true, "QA 소유자")
     private val member = RemoteHouseholdMember("qa-member", false, "QA 구성원")
     private val members = listOf(owner, member)
@@ -235,6 +237,10 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
                 HomeCrewTheme(darkTheme = false) {
                     key(page.value) {
                         when (page.value) {
+                            Page.BOARD -> HomeCrewSharedWorkspace(
+                                households, owner.uid, SharedHouseholdSummary(house, "QA 우리 집", 2, true),
+                                ThemeMode.LIGHT, onCycleTheme = {}, onManage = {}, onAccount = {}, onLocal = {}
+                            )
                             Page.OWNER -> HomeCrewSharedMemberManager(households, house, "QA 우리 집", owner.uid) {}
                             Page.MEMBER -> HomeCrewSharedMemberManager(households, house, "QA 우리 집", member.uid) {}
                             Page.CHORES -> HomeCrewSharedChorePreviewDialog(remote, completion, migration, house, "QA 우리 집", owner.uid) {}
@@ -310,6 +316,24 @@ class HomeCrewSharedAdditionalScreensInstrumentedTest {
         awaitAbsent("계정 삭제 요청")
         awaitAbsent("계정 삭제")
         capture("P25-deletion-blocked-fake")
+        show(Page.BOARD)
+        find("공동 집 · QA 우리 집")
+        find("QA 설거지", scroll = true)
+        tap("일정")
+        find("주")
+        tap("집안일")
+        find("집안일 검색")
+        tap("통계")
+        find("이번 달")
+        tap("홈")
+        remote.snapshots.value = snapshot.copy(chores = listOf(snapshot.chores.single().copy(name = "변경된 설거지")))
+        find("변경된 설거지", scroll = true)
+        remote.snapshots.value = snapshot.copy(mayBeStale = true)
+        find("연결이 끊겨 공동 집 기록을 숨겼어요.", substring = true)
+        awaitAbsent("변경된 설거지")
+        remote.snapshots.value = snapshot.copy(members = listOf(member.copy(isOwner = true)))
+        find("이 집을 열 수 없어요.", substring = true)
+        awaitAbsent("QA 설거지")
         assertEquals("No destructive or remote write call may occur", 0, writes.get())
     }
 }
