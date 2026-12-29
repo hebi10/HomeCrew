@@ -4,17 +4,20 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,6 +28,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.hebi.homecrew.data.local.HomeCrewLocalBackup
 import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
@@ -32,22 +38,36 @@ import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+@Composable
+private fun BackupNotice(text: String, isError: Boolean = false) {
+    val palette = LocalHomeCrewColors.current
+    Text(
+        text = text,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isError) palette.error else palette.muted
+    )
+}
 
 @Composable
 fun HomeCrewLocalDataScreen(
     viewModel: DemoChoreViewModel,
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val palette = LocalHomeCrewColors.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
+    BackHandler { if (!busy) onBack() }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -55,6 +75,9 @@ fun HomeCrewLocalDataScreen(
         if (uri != null) {
             scope.launch {
                 busy = true
+                failed = false
+                exporting = true
+                message = "백업 파일을 저장하는 중…"
                 try {
                     val data = viewModel.exportLocalBackup()
                     withContext(Dispatchers.IO) {
@@ -64,8 +87,11 @@ fun HomeCrewLocalDataScreen(
                         stream.bufferedWriter(Charsets.UTF_8).use { it.write(data) }
                     }
                     message = "집안일 백업 파일을 저장했습니다."
-                } catch (error: Exception) {
-                    message = "백업 파일을 저장하지 못했습니다."
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
+                    message = "백업 파일을 저장하지 못했습니다. 저장 위치를 확인하고 다시 시도해 주세요."
                 } finally {
                     busy = false
                 }
@@ -78,6 +104,9 @@ fun HomeCrewLocalDataScreen(
         if (uri != null) {
             scope.launch {
                 busy = true
+                failed = false
+                exporting = false
+                message = "백업 파일을 읽는 중…"
                 try {
                     pendingRestore = withContext(Dispatchers.IO) {
                         val stream = checkNotNull(context.contentResolver.openInputStream(uri)) {
@@ -85,7 +114,11 @@ fun HomeCrewLocalDataScreen(
                         }
                         stream.use(HomeCrewLocalBackup::read)
                     }
-                } catch (error: Exception) {
+                    message = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
                     pendingRestore = null
                     message = "백업 파일을 읽지 못했습니다. 16MB 이하의 JSON 파일인지 확인해 주세요."
                 } finally {
@@ -95,74 +128,75 @@ fun HomeCrewLocalDataScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-        contentPadding = PaddingValues(
-            horizontal = HomeCrewDimensions.screenPadding,
-            vertical = HomeCrewDimensions.space24
-        ),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        item {
-            ScreenHeader("로컬 데이터 관리", "집안일 기록 백업·복원") {
-                TextButton(onClick = onBack) { Text("뒤로") }
+    Surface(modifier = Modifier.fillMaxSize(), color = palette.background, contentColor = palette.ink) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            contentPadding = PaddingValues(
+                horizontal = HomeCrewDimensions.screenPadding,
+                vertical = HomeCrewDimensions.space16
+            ),
+            verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space16)
+        ) {
+            item {
+                ScreenHeader(
+                    title = "로컬 데이터 관리",
+                    subtitle = "집안일 기록 백업·복원",
+                    onBack = onBack,
+                    backEnabled = !busy
+                )
             }
-        }
-        item {
-            Text(
-                "백업 파일은 암호화되지 않습니다. 개인정보가 포함될 수 있으니 보관·공유에 주의해 주세요.",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.muted
-            )
-        }
-        item {
-            BorderedSection {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeading("백업")
-                    Text(
-                        "집안일, 반복·담당 설정, 완료·건너뛰기 기록을 JSON 파일로 저장합니다. " +
-                            "저장 위치는 직접 선택하며 자동으로 외부에 전송되지 않습니다. " +
-                            "반복을 종료한 항목이 있으면 이 기능을 지원하는 버전에서 복원하세요.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    HomeCrewPrimaryButton(
-                        text = "백업 파일 저장",
-                        enabled = !busy,
-                        onClick = {
-                            exportLauncher.launch("HomeCrew-" + LocalDate.now() + ".json")
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            item {
+                BorderedSection {
+                    Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
+                        SectionHeading("백업")
+                        Text(
+                            "집안일과 반복·담당 설정, 완료·건너뛰기 기록을 JSON 파일에 저장합니다. " +
+                                "선택한 위치에만 저장하며 외부로 자동 전송하지 않습니다.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "백업 파일은 암호화되지 않습니다. 개인정보가 포함될 수 있으니 보관과 공유에 주의해 주세요.",
+                            style = MaterialTheme.typography.bodyMedium, color = palette.muted
+                        )
+                        HomeCrewPrimaryButton(
+                            text = "백업 파일 저장",
+                            enabled = !busy,
+                            onClick = { exportLauncher.launch("HomeCrew-" + LocalDate.now() + ".json") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (exporting) message?.let { BackupNotice(it, failed) }
+                    }
                 }
             }
-        }
-        item {
-            BorderedSection {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeading("복원")
-                    Text(
-                        "같은 집 이름과 구성원 순서로 저장된 백업만 복원할 수 있습니다. " +
-                            "복원하면 현재 집안일과 모든 회차 기록이 백업 내용으로 교체됩니다.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    HomeCrewSecondaryButton(
-                        text = "백업 파일 선택",
-                        onClick = { if (!busy) importLauncher.launch(arrayOf("application/json", "text/plain")) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            item {
+                BorderedSection {
+                    Column(verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)) {
+                        SectionHeading("복원")
+                        Text(
+                            "집 이름과 구성원 순서가 같은 백업만 복원할 수 있습니다. " +
+                                "현재 집안일과 모든 회차 기록이 백업 내용으로 교체되고 집안일별 알림은 꺼집니다.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "반복을 종료한 집안일이 있다면 반복 종료를 지원하는 버전에서 복원하세요.",
+                            color = palette.muted, style = MaterialTheme.typography.bodyMedium
+                        )
+                        HomeCrewSecondaryButton(
+                            text = "백업 파일 선택",
+                            enabled = !busy,
+                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (!exporting) message?.let { BackupNotice(it, failed) }
+                    }
                 }
             }
-        }
-        if (message != null) {
-            item { Text(message.orEmpty(), color = palette.muted) }
-        }
-        item {
-            Text(
-                "앱을 삭제하거나 앱 데이터를 지우면 저장된 정보가 사라질 수 있습니다. " +
-                    "백업 파일은 사용자가 지정한 위치에만 저장됩니다.",
-                color = palette.muted,
-                style = MaterialTheme.typography.bodySmall
-            )
+            item {
+                Text(
+                    "앱이나 앱 데이터를 삭제하면 이 기기에 저장된 정보가 사라질 수 있습니다.",
+                    color = palette.muted, style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
     }
 
@@ -171,9 +205,13 @@ fun HomeCrewLocalDataScreen(
             onDismissRequest = { pendingRestore = null },
             title = { Text("기존 집안일을 교체할까요?") },
             text = {
-                Text("현재 모든 집안일·완료·건너뛰기 기록을 백업 데이터로 교체합니다. " +
-                    "집안일별 알림은 꺼집니다. 복원 후 상세 화면에서 다시 켤 수 있습니다. " +
-                    "필요한 경우 먼저 현재 기록을 백업해 주세요.")
+                Column(
+                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
+                ) {
+                    Text("현재 모든 집안일과 완료·건너뛰기 기록을 백업 데이터로 교체합니다. 먼저 필요한 기록을 백업해 주세요.")
+                    Text("집안일별 알림은 꺼집니다. 복원 후 상세 화면에서 다시 켤 수 있습니다.")
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -181,17 +219,22 @@ fun HomeCrewLocalDataScreen(
                     pendingRestore = null
                     scope.launch {
                         busy = true
+                        failed = false
+                        message = "집안일 기록을 복원하는 중…"
                         try {
                             viewModel.restoreLocalBackup(data)
                             com.hebi.homecrew.reminder.HomeCrewChoreReminders.clear(context)
                             message = "복원했습니다. 집안일별 알림은 상세에서 다시 켜 주세요."
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (error: Exception) {
+                            failed = true
                             message = error.message ?: "복원에 실패했습니다. 기존 데이터는 유지됩니다."
                         } finally {
                             busy = false
                         }
                     }
-                }) { Text("기록 교체") }
+                }) { Text("기록 교체", color = palette.error) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRestore = null }) { Text("취소") }
