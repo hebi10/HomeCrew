@@ -1,7 +1,15 @@
 package com.hebi.homecrew.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.ui.platform.LocalFocusManager
+import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hebi.homecrew.ui.components.HomeCrewEmptyState
@@ -49,6 +56,16 @@ import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
 import java.time.LocalDate
 
+private val listSelectionSaver = listSaver<ChoreListSelection, String>(
+    save = { listOf(it.query, it.category, it.status, it.member, it.repeat.name, it.sort.name) },
+    restore = {
+        ChoreListSelection(
+            query = it[0], category = it[1], status = it[2], member = it[3],
+            repeat = ChoreListRepeatFilter.valueOf(it[4]), sort = ChoreListSort.valueOf(it[5])
+        )
+    }
+)
+
 @Composable
 fun HomeCrewChoresScreen(
     today: LocalDate,
@@ -61,44 +78,26 @@ fun HomeCrewChoresScreen(
     openOverdueRequest: Int = 0
 ) {
     val palette = LocalHomeCrewColors.current
-    var search by rememberSaveable { mutableStateOf("") }
-    var category by rememberSaveable { mutableStateOf(CHORE_LIST_ALL) }
-    var status by rememberSaveable { mutableStateOf(CHORE_LIST_ALL) }
-    var member by rememberSaveable { mutableStateOf(ALL_SCHEDULE_MEMBERS) }
-    var repeatFilter by rememberSaveable { mutableStateOf(ChoreListRepeatFilter.ALL) }
-    var sortMode by rememberSaveable { mutableStateOf(ChoreListSort.NAME) }
-    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    var applied by rememberSaveable(stateSaver = listSelectionSaver) { mutableStateOf(ChoreListSelection()) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
     var appliedOverdueRequest by rememberSaveable { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
-
-    val visibleCategory = category.takeIf { selected ->
-        selected == CHORE_LIST_ALL || definitions.any { it.category == selected }
-    } ?: CHORE_LIST_ALL
-    val visibleMember = member.takeIf { it in members } ?: ALL_SCHEDULE_MEMBERS
-    val selection = ChoreListSelection(
-        query = search,
-        category = visibleCategory,
-        status = status,
-        member = visibleMember,
-        repeat = repeatFilter,
-        sort = sortMode
+    val categories = definitions.map { it.category }.distinct().sorted()
+    val selection = applied.copy(
+        category = applied.category.takeIf { it in categories } ?: CHORE_LIST_ALL,
+        member = applied.member.takeIf { it in members } ?: ALL_SCHEDULE_MEMBERS
     )
     val visible = filterChoreList(definitions, chores, today, selection)
 
     fun clearFilters() {
-        search = ""
-        category = CHORE_LIST_ALL
-        status = CHORE_LIST_ALL
-        member = ALL_SCHEDULE_MEMBERS
-        repeatFilter = ChoreListRepeatFilter.ALL
-        sortMode = ChoreListSort.NAME
+        applied = ChoreListSelection()
     }
 
     LaunchedEffect(openOverdueRequest) {
         if (openOverdueRequest != appliedOverdueRequest) {
-            clearFilters()
-            status = ChoreStatus.OVERDUE.label
-            filtersExpanded = false
+            applied = ChoreListSelection(status = ChoreStatus.OVERDUE.label)
+            showFilters = false
             appliedOverdueRequest = openOverdueRequest
             listState.scrollToItem(0)
         }
@@ -136,15 +135,14 @@ fun HomeCrewChoresScreen(
             item {
                 HomeCrewTextField(
                     label = "집안일 검색",
-                    value = search,
-                    onValueChange = { search = it },
+                    value = selection.query,
+                    onValueChange = { applied = selection.copy(query = it) },
                     placeholder = "이름으로 검색"
                 )
             }
             item {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space4),
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
                 ) {
                     listOf(
@@ -156,8 +154,8 @@ fun HomeCrewChoresScreen(
                     ).forEach { option ->
                         HomeCrewFilterChip(
                             label = option,
-                            selected = status == option,
-                            onClick = { status = option }
+                            selected = selection.status == option,
+                            onClick = { applied = selection.copy(status = option) }
                         )
                     }
                 }
@@ -168,114 +166,71 @@ fun HomeCrewChoresScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("등록된 집안일", style = MaterialTheme.typography.titleMedium)
-                    TextButton(
-                        onClick = { filtersExpanded = !filtersExpanded },
-                        modifier = Modifier.semantics {
-                            contentDescription = "필터 및 정렬"
-                        }
-                    ) {
-                        Icon(Icons.Outlined.Tune, contentDescription = null)
-                        Text("필터 및 정렬")
+                    Column(Modifier.weight(1f)) {
+                        Text("등록된 집안일", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (selection.hasFilters) "전체 ${definitions.size}개 중 ${visible.size}개"
+                            else "전체 ${definitions.size}개",
+                            style = MaterialTheme.typography.bodySmall, color = palette.muted
+                        )
+                    }
+                    TextButton(onClick = {
+                        focus.clearFocus()
+                        showFilters = true
+                    }) {
+                        Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("필터 및 정렬", modifier = Modifier.padding(start = 4.dp))
                     }
                 }
-                Text(
-                    "집안일 ${definitions.size}개 중 ${visible.size}개 표시",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted
-                )
-                Text(
-                    "예정·완료·건너뜀은 오늘 기준입니다. 기한 초과는 지난 미완료만 표시합니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted
-                )
-                if (selection.hasFilters) {
-                    TextButton(onClick = ::clearFilters) {
-                        Text("필터 초기화")
-                    }
+                if (selection.status != CHORE_LIST_ALL) {
+                    Text(
+                        if (selection.status == ChoreStatus.OVERDUE.label) "지난 미완료 회차가 있는 집안일입니다."
+                        else "오늘 회차의 상태를 기준으로 표시합니다.",
+                        style = MaterialTheme.typography.bodySmall, color = palette.muted
+                    )
                 }
             }
-            if (filtersExpanded) {
+            if (selection.hasFilters) {
                 item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(palette.surface)
-                            .border(1.dp, palette.border)
-                            .padding(HomeCrewDimensions.space12),
-                        verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ChoreListChoiceGroup(
-                            title = "카테고리",
-                            options = listOf(CHORE_LIST_ALL) +
-                                definitions.map { it.category }.distinct().sorted(),
-                            selected = visibleCategory,
-                            onSelect = { category = it }
-                        )
-                        ChoreListChoiceGroup(
-                            title = "구성원",
-                            options = listOf(ALL_SCHEDULE_MEMBERS) + members.distinct(),
-                            selected = visibleMember,
-                            onSelect = { member = it }
-                        )
-                        ChoreListChoiceGroup(
-                            title = "반복 여부",
-                            options = ChoreListRepeatFilter.entries.map { it.label },
-                            selected = repeatFilter.label,
-                            onSelect = { selected ->
-                                repeatFilter = ChoreListRepeatFilter.entries.first {
-                                    it.label == selected
-                                }
+                        if (selection.category != CHORE_LIST_ALL) {
+                            AppliedFilter("카테고리", selection.category) {
+                                applied = selection.copy(category = CHORE_LIST_ALL)
                             }
-                        )
-                        ChoreListChoiceGroup(
-                            title = "정렬",
-                            options = ChoreListSort.entries.map { it.label },
-                            selected = sortMode.label,
-                            onSelect = { selected ->
-                                sortMode = ChoreListSort.entries.first {
-                                    it.label == selected
-                                }
+                        }
+                        if (selection.member != ALL_SCHEDULE_MEMBERS) {
+                            AppliedFilter("구성원", selection.member) {
+                                applied = selection.copy(member = ALL_SCHEDULE_MEMBERS)
                             }
-                        )
+                        }
+                        if (selection.repeat != ChoreListRepeatFilter.ALL) {
+                            AppliedFilter("반복 여부", selection.repeat.label) {
+                                applied = selection.copy(repeat = ChoreListRepeatFilter.ALL)
+                            }
+                        }
+                        if (selection.sort != ChoreListSort.NAME) {
+                            AppliedFilter("정렬", selection.sort.label) {
+                                applied = selection.copy(sort = ChoreListSort.NAME)
+                            }
+                        }
+                        TextButton(onClick = ::clearFilters) { Text("모두 지우기") }
                     }
-                }
-            } else if (visibleCategory != CHORE_LIST_ALL ||
-                visibleMember != CHORE_LIST_ALL ||
-                repeatFilter != ChoreListRepeatFilter.ALL ||
-                sortMode != ChoreListSort.NAME
-            ) {
-                item {
-                    val chosen = listOfNotNull(
-                        visibleCategory.takeUnless { it == CHORE_LIST_ALL },
-                        visibleMember.takeUnless { it == CHORE_LIST_ALL },
-                        repeatFilter.label.takeUnless { repeatFilter == ChoreListRepeatFilter.ALL },
-                        sortMode.label.takeUnless { sortMode == ChoreListSort.NAME }
-                    )
-                    Text(
-                        chosen.joinToString(" · "),
-                        color = palette.muted,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
             if (visible.isEmpty()) {
                 item {
-                    HomeCrewEmptyState(
-                        title = "조건에 맞는 집안일이 없습니다",
-                        description = "검색어나 필터를 바꿔 보세요.",
-                        actionLabel = "필터 초기화",
-                        onAction = ::clearFilters
-                    )
+                    EmptyResult("조건에 맞는 집안일이 없습니다", "검색어나 필터를 바꿔 보세요.")
                 }
             } else {
                 items(visible, key = { it.definition.id }) { entry ->
                     ChoreDefinitionListRow(
                         entry = entry,
-                        selectedStatus = status,
+                        selectedStatus = selection.status,
                         onDetails = {
-                            onDetails(entry.definition, entry.occurrenceForDetails(status))
+                            onDetails(entry.definition, entry.occurrenceForDetails(selection.status))
                         }
                     )
                 }
@@ -285,6 +240,96 @@ fun HomeCrewChoresScreen(
             HomeCrewSecondaryButton(
                 text = "데이터 백업·복원",
                 onClick = onDataManagement,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (showFilters) {
+        ChoreFilterSheet(
+            selection = selection,
+            categories = categories,
+            members = members,
+            resultCount = { filterChoreList(definitions, chores, today, it).size },
+            onDismiss = { showFilters = false },
+            onApply = {
+                applied = it
+                showFilters = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun AppliedFilter(group: String, value: String, remove: () -> Unit) {
+    TextButton(
+        onClick = remove,
+        shape = MaterialTheme.shapes.small,
+        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+            containerColor = LocalHomeCrewColors.current.surface
+        ),
+        modifier = Modifier.semantics { contentDescription = "$group $value 해제" }
+    ) {
+        Text(value)
+        Icon(Icons.Outlined.Close, null, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChoreFilterSheet(
+    selection: ChoreListSelection,
+    categories: List<String>,
+    members: List<String>,
+    resultCount: (ChoreListSelection) -> Int,
+    onDismiss: () -> Unit,
+    onApply: (ChoreListSelection) -> Unit
+) {
+    // Separate saved state lets rotation preserve a draft without applying it to the list.
+    var draft by rememberSaveable(stateSaver = listSelectionSaver) { mutableStateOf(selection) }
+    val count = resultCount(draft)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = LocalHomeCrewColors.current.surface
+    ) {
+        LazyColumn(
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = HomeCrewDimensions.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space16)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("필터 및 정렬", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "필터 닫기") }
+                }
+                TextButton(onClick = { draft = draft.withoutDetails() }) { Text("상세 조건 초기화") }
+            }
+            item {
+                ChoreListChoiceGroup("카테고리", listOf(CHORE_LIST_ALL) + categories, draft.category) {
+                    draft = draft.copy(category = it)
+                }
+            }
+            item {
+                ChoreListChoiceGroup("구성원", listOf(ALL_SCHEDULE_MEMBERS) + members.distinct(), draft.member) {
+                    draft = draft.copy(member = it)
+                }
+            }
+            item {
+                ChoreListChoiceGroup("반복 여부", ChoreListRepeatFilter.entries.map { it.label }, draft.repeat.label) { label ->
+                    draft = draft.copy(repeat = ChoreListRepeatFilter.entries.first { it.label == label })
+                }
+            }
+            item {
+                ChoreListChoiceGroup("정렬", ChoreListSort.entries.map { it.label }, draft.sort.label) { label ->
+                    draft = draft.copy(sort = ChoreListSort.entries.first { it.label == label })
+                }
+            }
+        }
+        HomeCrewActionBar {
+            HomeCrewPrimaryButton(
+                text = "결과 ${count}건 보기",
+                onClick = { onApply(draft) },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -359,16 +404,14 @@ private fun ChoreDefinitionListRow(
                 Text(
                     definition.name,
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.weight(1f)
                 )
                 if (statusToShow != null) {
                     HomeCrewStatusChip(statusToShow)
                 } else {
                     Text(
                         "오늘 회차 없음",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = palette.muted
                     )
                 }
@@ -376,17 +419,13 @@ private fun ChoreDefinitionListRow(
             Text(
                 "${definition.repeat} · ${assignment}${todayAssigned} · ${definition.category}",
                 style = MaterialTheme.typography.bodySmall,
-                color = palette.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                color = palette.muted
             )
             Text(
                 "예정 ${definition.time} · 업무량 ${definition.points}점${nextDate}" +
                     if (entry.overdueCount > 0) " · 지난 미완료 ${entry.overdueCount}건" else "",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (entry.overdueCount > 0) palette.warning else palette.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                color = if (entry.overdueCount > 0) palette.warning else palette.muted
             )
         }
     }

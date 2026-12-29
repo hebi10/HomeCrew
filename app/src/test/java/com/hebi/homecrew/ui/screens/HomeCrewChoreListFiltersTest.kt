@@ -35,6 +35,20 @@ class HomeCrewChoreListFiltersTest {
     )
 
     @Test
+    fun resetInsideSheetPreservesSearchAndStatusUntilExplicitFullReset() {
+        val applied = ChoreListSelection(
+            query = "설거지", status = ChoreStatus.PLANNED.label, category = "주방",
+            member = "전체", repeat = ChoreListRepeatFilter.RECURRING, sort = ChoreListSort.TIME
+        )
+        val draft = applied.withoutDetails()
+        assertEquals(ChoreListSelection(query = "설거지", status = "예정"), draft)
+        assertTrue(draft.hasFilters)
+        assertEquals("전체", applied.member)
+        assertEquals("주방", applied.category)
+        assertFalse(ChoreListSelection().hasFilters)
+    }
+
+    @Test
     fun searchCategoryStatusMemberAndRepeatCompose() {
         val dish = definition(
             id = "dish", name = "설거지", category = "주방",
