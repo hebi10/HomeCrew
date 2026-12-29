@@ -74,6 +74,98 @@ async function read(path, user, expectedStatus = 200) {
   return expectedStatus === 200 ? (await response.json()).fields : null;
 }
 
+
+async function requestInvite(member, inviteCode, displayName = '동거인') {
+  const { name } = await call('previewHouseholdInvite', { inviteCode }, member);
+  const submitted = await call('requestHouseholdJoin', { inviteCode, displayName, expectedName: name }, member);
+  assert.equal(submitted.status, 'pending');
+  assert.equal(submitted.householdId, undefined);
+  return submitted;
+}
+
+async function approveInvite(owner, member, inviteCode, displayName = '동거인') {
+  const { requestId } = await requestInvite(member, inviteCode, displayName);
+  return call('resolveHouseholdInvite', { requestId, action: 'APPROVE', expectedDisplayName: displayName }, owner);
+}
+
+test('one reservation per invite and owner review before any household access', { timeout: 180_000 }, async () => {
+  const [owner, guest, other] = await Promise.all([account(), account(), account()]);
+  const name = '승인 확인';
+  const { householdId } = await call('createSharedHousehold', {
+    name, requestId: randomUUID(), displayName: '우리집 주인',
+  }, owner);
+  const root = 'households/' + householdId;
+  assert.equal((await read(root + '/memberProfiles/' + owner.uid, owner)).displayName.stringValue, '우리집 주인');
+  const issue = () => call('createHouseholdInvite', { householdId }, owner);
+  const { inviteCode, expiresAtMs } = await issue();
+  const preview = await call('previewHouseholdInvite', { inviteCode }, guest);
+  assert.deepEqual(preview, { name, expiresAtMs });
+  await call('acceptHouseholdInvite', { inviteCode }, guest, 'FAILED_PRECONDITION');
+  const request = { inviteCode, expectedName: name, displayName: '신청자' };
+  await call('requestHouseholdJoin', request, null, 'UNAUTHENTICATED');
+  await call('requestHouseholdJoin', { ...request, displayName: '' }, guest, 'INVALID_ARGUMENT');
+  await call('requestHouseholdJoin', { ...request, expectedName: '다른 집' }, guest, 'ABORTED');
+  const [a, b] = await Promise.all([guest, other].map(who => callRaw('requestHouseholdJoin', request, who)));
+  assert.equal([a,b].filter(item => item.status === 200).length, 1);
+  const [applicant, outsider] = a.status === 200 ? [guest, other] : [other, guest];
+  const { requestId } = (a.body.result ?? b.body.result);
+  assert.equal((await call('requestHouseholdJoin', request, applicant)).requestId, requestId);
+  const second = await issue();
+  await call('requestHouseholdJoin', { ...request, inviteCode: second.inviteCode }, applicant, 'ALREADY_EXISTS');
+  await read(root, applicant, 403);
+  await read(root + '/chores/any', applicant, 403);
+  await read(root + '/members/' + applicant.uid, owner, 404);
+  await read('users/' + applicant.uid + '/households/' + householdId, applicant, 404);
+  await read('householdInvites/' + inviteDigest(inviteCode), owner, 403);
+  await call('getHouseholdRoster', { householdId }, applicant, 'PERMISSION_DENIED');
+  await call('listHouseholdInvites', { householdId }, applicant, 'PERMISSION_DENIED');
+  const pending = (await call('listHouseholdInvites', {}, applicant)).invites;
+  assert.deepEqual(pending, [{ requestId, name, displayName: '신청자', status: 'pending', expiresAtMs }]);
+  assert.deepEqual((await call('listHouseholdInvites', { uid: applicant.uid }, outsider)).invites, []);
+  const review = (await call('listHouseholdInvites', { householdId }, owner)).invites;
+  assert.deepEqual(review.find(row => row.status === 'pending'), pending[0]);
+  const decision = { requestId, action: 'APPROVE', expectedDisplayName: '신청자' };
+  await call('resolveHouseholdInvite', decision, applicant, 'PERMISSION_DENIED');
+  await call('resolveHouseholdInvite', decision, outsider, 'PERMISSION_DENIED');
+  await call('resolveHouseholdInvite', { ...decision, expectedDisplayName: '다른 사람' }, owner, 'FAILED_PRECONDITION');
+  const results = await Promise.all([1, 2].map(() => callRaw('resolveHouseholdInvite', decision, owner)));
+  assert.equal(results.filter(item => item.status === 200).length, 1);
+  assert.equal((await read(root, applicant)).memberCount.integerValue, '2');
+  assert.equal((await read(root + '/memberProfiles/' + applicant.uid, owner)).displayName.stringValue, '신청자');
+  assert.deepEqual((await call('listHouseholdInvites', {}, applicant)).invites, []);
+  await read(root, outsider, 403);
+  await call('requestHouseholdJoin', { ...request, inviteCode: second.inviteCode }, applicant, 'ALREADY_EXISTS');
+});
+
+test('cancel, reject, revoke, expiry and duplicate names never grant membership', { timeout: 180_000 }, async () => {
+  const [owner, guest, outsider] = await Promise.all([account(), account(), account()]);
+  const { householdId } = await call('createSharedHousehold', {
+    name: '닫힌 초대', requestId: randomUUID(), displayName: '주인',
+  }, owner);
+  const issue = () => call('createHouseholdInvite', { householdId }, owner);
+  const resolve = (requestId, action, who, expectedDisplayName, error) =>
+    call('resolveHouseholdInvite', { requestId, action, expectedDisplayName }, who, error);
+  const fresh = await issue();
+  await resolve(fresh.requestId, 'REVOKE', owner);
+  await call('previewHouseholdInvite', { inviteCode: fresh.inviteCode }, guest, 'NOT_FOUND');
+  for (const action of ['CANCEL', 'REJECT', 'REVOKE']) {
+    const { inviteCode } = await issue();
+    const { requestId } = await requestInvite(guest, inviteCode);
+    await resolve(requestId, action, action === 'CANCEL' ? guest : owner, '동거인');
+    await resolve(requestId, 'APPROVE', owner, '동거인', 'NOT_FOUND');
+    await call('previewHouseholdInvite', { inviteCode }, outsider, 'NOT_FOUND');
+  }
+  const { inviteCode } = await issue();
+  const { requestId } = await requestInvite(guest, inviteCode, '주인');
+  await resolve(requestId, 'APPROVE', owner, '주인', 'ALREADY_EXISTS');
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'householdInvites/' + inviteDigest(inviteCode)),
+      { expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+  });
+  await resolve(requestId, 'APPROVE', owner, '주인', 'NOT_FOUND');
+  await read('households/' + householdId, guest, 403);
+});
+
 test('atomic creation, invite membership, isolation, replay and revoked access', { timeout: 180_000 }, async () => {
   const [owner, member, outsider] = await Promise.all([account(), account(), account()]);
   const data = { name: '테스트 가족', requestId: randomUUID() };
@@ -93,15 +185,14 @@ test('atomic creation, invite membership, isolation, replay and revoked access',
 
   const invite = await call('createHouseholdInvite', { householdId: id }, owner);
   assert.match(invite.inviteCode, /^[A-F0-9]{4}(-[A-F0-9]{4}){3}$/);
-  const joined = await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member);
+  const joined = await approveInvite(owner, member, invite.inviteCode);
   assert.equal(joined.householdId, id);
   assert.equal((await read(homePath, member)).memberCount.integerValue, '2');
   const memberIndex = await read('users/' + member.uid + '/households/' + id, member);
   assert.equal(memberIndex.role.stringValue, 'member');
-  const joinedAgain = await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member);
-  assert.equal(joinedAgain.alreadyMember, true);
+  await call('requestHouseholdJoin', { inviteCode: invite.inviteCode, displayName: '동거인', expectedName: data.name }, member, 'NOT_FOUND');
   assert.equal((await read(homePath, owner)).memberCount.integerValue, '2');
-  await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, outsider, 'NOT_FOUND');
+  await call('previewHouseholdInvite', { inviteCode: invite.inviteCode }, outsider, 'NOT_FOUND');
   await read(homePath, outsider, 403);
   await call('removeHouseholdMember', { householdId: id, memberUid: owner.uid }, member, 'PERMISSION_DENIED');
 
@@ -111,12 +202,12 @@ test('atomic creation, invite membership, isolation, replay and revoked access',
       expiresAt: Timestamp.fromMillis(Date.now() - 60_000),
     });
   });
-  await call('acceptHouseholdInvite', { inviteCode: expiring.inviteCode }, outsider, 'NOT_FOUND');
+  await call('previewHouseholdInvite', { inviteCode: expiring.inviteCode }, outsider, 'NOT_FOUND');
 
   await call('removeHouseholdMember', { householdId: id, memberUid: member.uid }, owner);
   await read(homePath, member, 403);
   assert.equal((await read(homePath, owner)).memberCount.integerValue, '1');
-  await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member, 'NOT_FOUND');
+  await call('previewHouseholdInvite', { inviteCode: invite.inviteCode }, member, 'NOT_FOUND');
   await read(homePath, member, 403);
 });
 
@@ -126,7 +217,7 @@ test('shared chore occurrences are server-authorized and revision conflicts pres
   const home = await call('createSharedHousehold', { name: '동기화 테스트', requestId: randomUUID() }, owner);
   const householdId = home.householdId;
   const invite = await call('createHouseholdInvite', { householdId }, owner);
-  await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member);
+  await approveInvite(owner, member, invite.inviteCode);
 
   const chore = {
     id: randomUUID(), name: '설거지', category: '주방', description: '',
@@ -201,7 +292,7 @@ test('server recurrence respects revision, stable rotation, horizon and existing
     name: '반복 일정 테스트', requestId: randomUUID(),
   }, owner);
   const invite = await call('createHouseholdInvite', { householdId }, owner);
-  await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member);
+  await approveInvite(owner, member, invite.inviteCode);
   const chore = {
     id: randomUUID(), name: '정리', category: '청소', description: '',
     points: 2, assigneeUid: owner.uid,
@@ -219,7 +310,8 @@ test('server recurrence respects revision, stable rotation, horizon and existing
   }, owner, 'INVALID_ARGUMENT');
   const configured = await call('configureRemoteSchedule', request, owner);
   assert.equal(configured.revision, 2);
-  await call('configureRemoteSchedule', request, member, 'ABORTED');
+  await call('configureRemoteSchedule', request, member, 'PERMISSION_DENIED');
+  await call('configureRemoteSchedule', request, owner, 'ABORTED');
 
   const range = { householdId, choreId: chore.id, expectedRevision: 2, fromEpochDay: today, toEpochDay: today + 4 };
   await call('generateRemoteSchedule', range, outsider, 'PERMISSION_DENIED');
@@ -256,7 +348,7 @@ test('balanced concurrent generation shares weekly workload without changing exi
     name: '균형 배정 검증', requestId: randomUUID(),
   }, owner);
   const invite = await call('createHouseholdInvite', { householdId }, owner);
-  await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member);
+  await approveInvite(owner, member, invite.inviteCode);
   const today = Math.floor((Date.now() + 9 * 3600000) / 86400000);
   async function create(points, name, balanced) {
     const chore = { id: randomUUID(), name, category: '청소', description: '', points, assigneeUid: owner.uid };
@@ -301,7 +393,7 @@ test('future reconciliation requires owner, exact preview and preserves touched 
   const [owner, member] = await Promise.all([account(), account()]);
   const { householdId } = await call('createSharedHousehold', { name: '미래 일정 검증', requestId: randomUUID() }, owner);
   const invite = await call('createHouseholdInvite', { householdId }, owner);
-  await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member);
+  await approveInvite(owner, member, invite.inviteCode);
   const chore = { id: randomUUID(), name: '정리', category: '청소', description: '', points: 3, assigneeUid: owner.uid };
   await call('createRemoteChore', { householdId, chore }, owner);
   const today = Math.floor((Date.now() + 9 * 3600000) / 86400000);
@@ -363,7 +455,7 @@ test('local manifest import is atomic, owner-bound, idempotent and preserves his
   const [owner, member, outsider] = await Promise.all([account(), account(), account()]);
   const { householdId } = await call('createSharedHousehold', { name: '이전 검증', requestId: randomUUID() }, owner);
   const invite = await call('createHouseholdInvite', { householdId }, owner);
-  await call('acceptHouseholdInvite', { inviteCode: invite.inviteCode }, member);
+  await approveInvite(owner, member, invite.inviteCode);
   const day = Math.floor((Date.now() + 9 * 3600000) / 86400000);
   const id = createHash('sha256').update('homecrew-local-definition-v1:local-task').digest('hex');
   const definition = { id, sourceLocalId: 'local-task', name: '설거지', category: '주방', description: '원본',
@@ -392,7 +484,7 @@ test('local manifest import is atomic, owner-bound, idempotent and preserves his
   await call('importLocalHouseholdManifest', request(manifest), owner, 'FAILED_PRECONDITION');
   await read(path + '/chores/' + id, owner, 404);
   const renewed = await call('createHouseholdInvite', { householdId }, owner);
-  await call('acceptHouseholdInvite', { inviteCode: renewed.inviteCode }, member);
+  await approveInvite(owner, member, renewed.inviteCode);
   const receiptRequest = { householdId, digest: canonicalMigrationDigest(manifest) };
   assert.equal((await call('getLocalHouseholdMigrationReceipt', receiptRequest, owner)).found, false);
   await call('getLocalHouseholdMigrationReceipt', receiptRequest, member, 'PERMISSION_DENIED');
@@ -435,7 +527,7 @@ test('large migration staging is private, ordered, resumable and never publishes
   const [owner, member] = await Promise.all([account(), account()]);
   const { householdId } = await call('createSharedHousehold', { name:'분할 이전 검증', requestId:randomUUID() }, owner);
   const invite=await call('createHouseholdInvite',{householdId},owner);
-  await call('acceptHouseholdInvite',{inviteCode:invite.inviteCode},member);
+  await approveInvite(owner, member, invite.inviteCode);
   const id=createHash('sha256').update('homecrew-local-definition-v1:task').digest('hex');
   const definition={id,sourceLocalId:'task',name:'청소',category:'생활',description:'원본',points:2,
     assigneeUid:member.uid,scheduledTime:'19:00',repeatLabel:'매일',
@@ -478,7 +570,7 @@ test('large migration staging is private, ordered, resumable and never publishes
   await call('removeHouseholdMember',{householdId,memberUid:member.uid},owner);
   await call('sealLocalMigrationStage',scope,owner,'FAILED_PRECONDITION');
   const renewed=await call('createHouseholdInvite',{householdId},owner);
-  await call('acceptHouseholdInvite',{inviteCode:renewed.inviteCode},member);
+  await approveInvite(owner, member, renewed.inviteCode);
   const sealed=await call('sealLocalMigrationStage',scope,owner);
   assert.equal(sealed.state,'SEALED');
   assert.equal(sealed.receivedOccurrences,301);
@@ -510,7 +602,7 @@ test('large migration staging is private, ordered, resumable and never publishes
   assert.equal((await call('cancelLocalMigrationStage',scope,owner)).removed,true);
   assert.equal((await call('getLocalMigrationStage',{householdId},owner)).found,false);
   const rejoin=await call('createHouseholdInvite',{householdId},owner);
-  await call('acceptHouseholdInvite',{inviteCode:rejoin.inviteCode},member);
+  await approveInvite(owner, member, rejoin.inviteCode);
   const another=await call('beginLocalMigrationStage',{householdId,header},owner);
   assert.notEqual(another.sessionId,started.sessionId);
   await append(chunks[0],owner,'NOT_FOUND');
@@ -546,7 +638,7 @@ test('member profiles, stale previews, owner transfer, invite epoch and historic
   const {householdId}=await call('createSharedHousehold',{name:'구성원 검증',requestId:randomUUID()},owner);
   const scope={householdId};
   const invite=await call('createHouseholdInvite',scope,owner);
-  await call('acceptHouseholdInvite',{inviteCode:invite.inviteCode},member);
+  await approveInvite(owner, member, invite.inviteCode);
   const oldInvite=await call('createHouseholdInvite',scope,owner);
   const roster=who=>call('getHouseholdRoster',scope,who);
   const change=(who,action,memberUid,expectedRosterDigest,error)=>call('changeHouseholdMembership',
@@ -590,8 +682,26 @@ test('member profiles, stale previews, owner transfer, invite epoch and historic
   await call('recordChoreCompletion',{householdId,occurrenceId:occurrence.occurrenceId,
     completed:true,expectedRevision:1,requestId:randomUUID()},member);
   await change(owner,'TRANSFER',member.uid,original.rosterDigest,'ABORTED');
-  const transferred=await change(owner,'TRANSFER',member.uid,(await roster(owner)).rosterDigest);
-  assert.equal(transferred.changed,true);
+  const waiting=await requestInvite(outsider,oldInvite.inviteCode);
+  const requestTransfer = async (from, to) => {
+    const digest = (await roster(from)).rosterDigest;
+    const proposal = await change(from,'TRANSFER',to.uid,digest);
+    assert.equal(proposal.pending,true);
+    const view = await roster(to);
+    assert.equal(view.members.find(p=>p.uid===from.uid).isOwner,true);
+    assert.equal(view.transfer.memberUid,to.uid);
+    const answer = { ...scope, action:'ACCEPT_TRANSFER', memberUid:to.uid,
+      expectedRosterDigest:digest, transferId:view.transfer.transferId };
+    await call('changeHouseholdMembership', answer, from, 'PERMISSION_DENIED');
+    await call('changeHouseholdMembership', { ...answer, transferId:randomUUID() }, to, 'ABORTED');
+    return answer;
+  };
+  const refused = await requestTransfer(owner,member);
+  await call('changeHouseholdMembership', { ...refused, action:'DECLINE_TRANSFER' }, member);
+  await call('changeHouseholdMembership', refused, member, 'ABORTED');
+  const accepted = await requestTransfer(owner,member);
+  await call('changeHouseholdMembership', refused, member, 'ABORTED');
+  await call('changeHouseholdMembership', accepted, member);
   const after=await roster(member);
   assert.equal(after.members.find(p=>p.uid===member.uid).isOwner,true);
   assert.equal(after.members.find(p=>p.uid===owner.uid).isOwner,false);
@@ -599,8 +709,11 @@ test('member profiles, stale previews, owner transfer, invite epoch and historic
   assert.equal((await read('users/'+owner.uid+'/households/'+householdId,owner)).role.stringValue,'member');
   assert.equal((await read('users/'+member.uid+'/households/'+householdId,member)).role.stringValue,'owner');
   await call('createHouseholdInvite',scope,owner,'PERMISSION_DENIED');
-  await change(member,'TRANSFER',owner.uid,after.rosterDigest);
-  await call('acceptHouseholdInvite',{inviteCode:oldInvite.inviteCode},outsider,'NOT_FOUND');
+  await call('changeHouseholdMembership', await requestTransfer(member,owner), owner);
+  await call('resolveHouseholdInvite', { requestId:waiting.requestId, action:'APPROVE',
+    expectedDisplayName:'동거인' },owner,'NOT_FOUND');
+  await read('households/'+householdId, outsider, 403);
+  await call('previewHouseholdInvite',{inviteCode:oldInvite.inviteCode},outsider,'NOT_FOUND');
   const restored=await roster(owner);
   await change(member,'LEAVE',member.uid,restored.rosterDigest);
   await read(occurrencePath,member,403);
@@ -612,7 +725,7 @@ test('member profiles, stale previews, owner transfer, invite epoch and historic
   await call('generateRemoteSchedule',{householdId,choreId:task.id,expectedRevision:2,
     fromEpochDay:day+1,toEpochDay:day+2},owner,'FAILED_PRECONDITION');
   const rejoin=await call('createHouseholdInvite',scope,owner);
-  await call('acceptHouseholdInvite',{inviteCode:rejoin.inviteCode},member);
+  await approveInvite(owner, member, rejoin.inviteCode);
   const joined=await roster(owner);
   await change(owner,'REMOVE',member.uid,restored.rosterDigest,'ABORTED');
   await change(owner,'REMOVE',member.uid,joined.rosterDigest);
@@ -625,7 +738,7 @@ test('account deletion preflight inventories current and historical references w
   const [owner, member, outsider] = await Promise.all([account(), account(), account()]);
   const { householdId } = await call('createSharedHousehold', {name:'계정 검증',requestId:randomUUID()},owner);
   const invite=await call('createHouseholdInvite',{householdId},owner);
-  await call('acceptHouseholdInvite',{inviteCode:invite.inviteCode},member);
+  await approveInvite(owner, member, invite.inviteCode);
   const preflight = (who,data={})=>call('getAccountDeletionPreflight',data,who);
   await call('getAccountDeletionPreflight',{},null,'UNAUTHENTICATED');
   const ownerPlan=await preflight(owner);
@@ -706,7 +819,7 @@ test('two signed-in friends see a live completion, reconnect, undo and lose acce
     const { householdId } = await call('createSharedHousehold',
       { name: '친구와 우리 집', requestId: randomUUID() }, owner);
     const { inviteCode } = await call('createHouseholdInvite', { householdId }, owner);
-    assert.equal((await call('acceptHouseholdInvite', { inviteCode }, friend)).householdId, householdId);
+    assert.equal((await approveInvite(owner, friend, inviteCode)).householdId, householdId);
     const chore = { id: randomUUID(), name: '설거지', category: '주방',
       description: '', points: 2, assigneeUid: owner.uid };
     await call('createRemoteChore', { householdId, chore }, owner);
@@ -753,3 +866,73 @@ test('two signed-in friends see a live completion, reconnect, undo and lose acce
       unsubscribe();
     }
   });
+
+test('atomic schedule, attributable completion, skip permissions and ending future work', { timeout: 180_000 }, async () => {
+  const [owner, member] = await Promise.all([account(), account()]);
+  const { householdId } = await call('createSharedHousehold', { name: '같이 살림', requestId: randomUUID() }, owner);
+  const invite = await call('createHouseholdInvite', { householdId }, owner);
+  await approveInvite(owner, member, invite.inviteCode);
+  const today = Math.floor((Date.now() + 9 * 3600000) / 86400000);
+  const chore = { id: randomUUID(), name: '설거지', category: '주방', description: '식기 정리',
+    scheduledTime: '18:30', points: 3, assigneeUid: owner.uid };
+  const schedule = { startEpochDay: today, repeatMode: 'DAILY', assignmentMode: 'FIXED', memberUids: [owner.uid] };
+  const data = { householdId, chore, schedule };
+  const scope = { householdId, choreId: chore.id };
+  assert.equal((await call('createRemoteChore', data, member)).created, 63);
+  assert.equal((await call('createRemoteChore', data, member)).replayed, true);
+  await call('createRemoteChore', { ...data, schedule: { ...schedule, repeatMode: 'NONE' } }, member, 'ALREADY_EXISTS');
+  const { occurrenceId, replayed } = await call('ensureRemoteOccurrence', { ...scope, scheduledEpochDay: today }, owner);
+  assert.equal(replayed, true);
+  const path = 'households/' + householdId + '/occurrences/' + occurrenceId;
+  const skip = { householdId, occurrenceId, skipped: true, reason: '휴일', expectedRevision: 1, requestId: randomUUID() };
+  await call('recordChoreSkip', skip, member, 'PERMISSION_DENIED');
+  await call('recordChoreSkip', skip, owner);
+  assert.equal((await call('recordChoreSkip', skip, owner)).replayed, true);
+  assert.equal((await read(path, member)).skipReason.stringValue, '휴일');
+  const done = { householdId, occurrenceId, completed: true, expectedRevision: 2, requestId: randomUUID() };
+  await call('recordChoreCompletion', done, owner, 'FAILED_PRECONDITION');
+  await call('recordChoreSkip', { ...done, skipped: false }, owner);
+  await call('recordChoreCompletion', { ...done, expectedRevision: 3 }, owner, 'ALREADY_EXISTS');
+  await call('recordChoreCompletion', { ...done, expectedRevision: 3, requestId: randomUUID() }, owner);
+  await call('recordChoreCompletion', { ...done, expectedRevision: 4, requestId: randomUUID() }, member, 'FAILED_PRECONDITION');
+  await call('recordChoreCompletion', { ...done, completed: false, expectedRevision: 4, requestId: randomUUID() }, member, 'PERMISSION_DENIED');
+  const edit = { chore: { ...chore, scheduledTime: '20:00', description: '식기 건조' }, end: true };
+  const request = { ...scope, expectedRevision: 1, edit };
+  const preview = await call('previewRemoteFutureSchedule', request, owner);
+  assert.equal(preview.cancelled, 62);
+  const save = { ...request, previewDigest: preview.previewDigest, applyFuture: true };
+  await call('applyRemoteFutureSchedule', save, member, 'PERMISSION_DENIED');
+  assert.equal((await call('applyRemoteFutureSchedule', save, owner)).revision, 2);
+  assert.equal((await call('applyRemoteFutureSchedule', save, owner)).replayed, true);
+  const saved = await read('households/' + householdId + '/chores/' + chore.id, member);
+  assert.equal(saved.scheduledTime.stringValue, '20:00');
+  assert.equal(saved.ended.booleanValue, true);
+  assert.equal((await read(path, member)).completedByUid.stringValue, owner.uid);
+});
+
+test('simultaneous approval attempts compete for the final household slot', { timeout: 180_000 }, async () => {
+  const [owner, first, second] = await Promise.all([account(), account(), account()]);
+  const { householdId } = await call('createSharedHousehold', { name: '마지막 자리', requestId: randomUUID() }, owner);
+  const path = 'households/' + householdId;
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (let i = 0; i < 6; i++) {
+      const uid = 'seed-' + i;
+      await setDoc(doc(db, path + '/members/' + uid), { uid, householdId, role: 'member', joinedAt: Timestamp.now() });
+    }
+    await updateDoc(doc(db, path), { memberCount: 7 });
+  });
+  const decisions = [];
+  for (const [who, expectedDisplayName] of [[first, '첫째'], [second, '둘째']]) {
+    const { inviteCode } = await call('createHouseholdInvite', { householdId }, owner);
+    const { requestId } = await requestInvite(who, inviteCode, expectedDisplayName);
+    decisions.push({ requestId, action: 'APPROVE', expectedDisplayName });
+  }
+  const results = await Promise.all(decisions.map(data => callRaw('resolveHouseholdInvite', data, owner)));
+  const winner = results.findIndex(item => item.status === 200);
+  assert.notEqual(winner, -1);
+  assert.equal(results[1 - winner].body.error?.status, 'FAILED_PRECONDITION');
+  assert.equal((await read(path, owner)).memberCount.integerValue, '8');
+  await read(path, [first, second][1 - winner], 403);
+  await call('createHouseholdInvite', { householdId }, owner, 'FAILED_PRECONDITION');
+});
