@@ -57,7 +57,8 @@ internal data class RemoteSnapshot(
     val chores: List<RemoteChore>,
     val occurrences: List<RemoteOccurrence>,
     val mayBeStale: Boolean,
-    val members: List<RemoteHouseholdMember> = emptyList()
+    val members: List<RemoteHouseholdMember> = emptyList(),
+    val householdName: String? = null
 )
 
 internal interface RemoteHouseholdReadGateway {

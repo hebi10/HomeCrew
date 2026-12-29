@@ -73,7 +73,8 @@ internal class HomeCrewRemoteSyncGateway(
                 chores = chores.documents.map(::decodeChore),
                 occurrences = occurrences.documents.map { decodeOccurrence(it, legacyPoints) },
                 mayBeStale = false,
-                members = currentMembers
+                members = currentMembers,
+                householdName = home.getString("name")
             )
         })
     }

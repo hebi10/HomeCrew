@@ -88,9 +88,8 @@ internal fun HomeCrewSharedWorkspace(
                 else -> "이 집을 열 수 없어요. 연결과 참여 상태를 확인해 주세요."
             }
             SpaceMessage(message, onLocal) { retry++ }
-            return@key
-        }
-        SharedBoardContent(board, gateway, home, uid, journal, today, selected, tab, themeMode,
+        } else SharedBoardContent(board, gateway, home.copy(name = board.snapshot.householdName ?: home.name),
+            uid, journal, today, selected, tab, themeMode,
             onDate = { selected = it }, onTab = { tab = it }, onCycleTheme, onManage, onAccount, onLocal,
             retry = { retry++ })
     }
@@ -302,6 +301,13 @@ private fun SharedDetail(
     onMessage: (String) -> Unit
 ) {
     val source = board.snapshot.chores.firstOrNull { it.id == target.choreId }
+    if (source == null) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            TextButton(onClick = onBack) { Text("목록으로") }
+            Text("이 집안일을 더 이상 볼 수 없어요.")
+        }
+        return
+    }
     val dates = board.rows.filter { it.definition.id == target.choreId }
     var selected by remember(target) { mutableStateOf(target.occurrenceId ?: dates.firstOrNull {
         !it.date.isBefore(sharedChoreToday()) }?.id ?: dates.lastOrNull()?.id) }
@@ -313,10 +319,6 @@ private fun SharedDetail(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text("목록으로") }
-        if (source == null) {
-            Text("이 집안일을 더 이상 볼 수 없어요.")
-            return@Column
-        }
         Text(source.name, style = MaterialTheme.typography.headlineSmall)
         Text(listOf(source.category, source.scheduledTime, (if (source.ended) "반복 종료"
             else repeatDescription(board.draft(source).repeat))).filter(String::isNotBlank).joinToString(" · "))

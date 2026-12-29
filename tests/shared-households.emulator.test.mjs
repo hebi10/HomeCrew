@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, Timestamp, onSnapshot } from 'firebase/firestore';
 import { inviteDigest } from '../functions/invite-core.js';
 
 const project = 'demo-homecrew-shared-ci';
@@ -951,4 +951,65 @@ test('server validates owner and current name before renaming the shared home', 
   assert.equal((await read('households/' + householdId, owner)).name.stringValue, '바꾼 이름');
   const denied = await callRaw('sharedSpace', { operation: 'renameSharedHousehold', payload }, owner);
   assert.equal(denied.status === 401 || denied.status === 403, true);
+});
+
+test('two active Firestore clients converge on 30 alternating completions without refreshing', { timeout: 180_000 }, async () => {
+  const [owner, member] = await Promise.all([account(), account()]);
+  const { householdId } = await call('createSharedHousehold', { name: '동기화 시험', requestId: randomUUID() }, owner);
+  const invitation = await call('createHouseholdInvite', { householdId }, owner);
+  await approveInvite(owner, member, invitation.inviteCode);
+  const today = Math.floor((Date.now() + 9 * 3600000) / 86400000);
+  const chore = { id: randomUUID(), name: '설거지', category: '주방', description: '',
+    scheduledTime: '20:00', points: 2, assigneeUid: owner.uid };
+  await call('createRemoteChore', { householdId, chore, schedule: {
+    startEpochDay: today, repeatMode: 'NONE', assignmentMode: 'FIXED', memberUids: [owner.uid],
+  } }, owner);
+  const { occurrenceId } = await call('ensureRemoteOccurrence', {
+    householdId, choreId: chore.id, scheduledEpochDay: today,
+  }, owner);
+  const path = 'households/' + householdId + '/occurrences/' + occurrenceId;
+  const clients = [owner, member].map(({ uid }) => {
+    const store = environment.authenticatedContext(uid).firestore();
+    const seen = new Map();
+    let error;
+    const unsubscribe = onSnapshot(doc(store, path), { includeMetadataChanges: true }, snap => {
+      if (snap.exists() && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
+        const row = snap.data();
+        if (!seen.has(row.revision)) seen.set(row.revision, { row, at: performance.now() });
+      }
+    }, failure => { error = failure; });
+    const receive = async revision => {
+      const deadline = performance.now() + 10_000;
+      while (!seen.has(revision) && !error && performance.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 15));
+      }
+      if (error) throw error;
+      assert.ok(seen.has(revision), 'live listener missed a revision');
+      return seen.get(revision);
+    };
+    return { unsubscribe, receive };
+  });
+  try {
+    await Promise.all(clients.map(client => client.receive(1)));
+    const timings = [];
+    for (let i = 1; i <= 30; ++i) {
+      const completed = i % 2 === 1;
+      const actor = completed ? member : owner;
+      const start = performance.now();
+      const result = await call('recordChoreCompletion', {
+        householdId, occurrenceId, completed, expectedRevision: i, requestId: randomUUID(),
+      }, actor);
+      assert.equal(result.revision, i + 1);
+      const both = await Promise.all(clients.map(client => client.receive(i + 1)));
+      for (const { row } of both) {
+        assert.equal(row.completed, completed);
+        assert.equal(row.completedByUid, completed ? member.uid : null);
+        assert.equal(row.workloadPoints, 2);
+      }
+      timings.push(Math.ceil(both[completed ? 0 : 1].at - start));
+    }
+    const timely = timings.filter(ms => ms <= 3000).length;
+    console.log('EMULATOR convergence within 3s: ' + timely + '/30; slowest ' + Math.max(...timings) + 'ms');
+    assert.ok(timely >= 29);
+  } finally { clients.forEach(client => client.unsubscribe()); }
 });
