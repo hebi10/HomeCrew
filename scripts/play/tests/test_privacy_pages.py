@@ -39,7 +39,16 @@ class HomeCrewPrivacyPagesPolicyTests(unittest.TestCase):
         self.assertIn("자동으로 전송되지 않습니다", policy)
         self.assertIn("암호화되지 않", policy)
         self.assertIn('href="privacy-policy.html"', deletion)
-        self.assertIn("설정 → 계정 → 계정 삭제", deletion)
+        self.assertIn("고루살림이 설치되어 있다면 설정 → 계정 → 계정 삭제", deletion)
+        self.assertIn('id="request-by-email"', deletion)
+        self.assertIn(
+            '구버전 HomeCrew를 사용 중이라면 <a href="#request-by-email">이메일로 삭제를 요청해 주세요</a>',
+            deletion,
+        )
+        self.assertIn(
+            '구버전 HomeCrew를 사용 중이라면 <a href="delete-account.html#request-by-email">',
+            policy,
+        )
         self.assertIn("Google 계정 자체는 삭제하지 않습니다", deletion)
         self.assertIn("공동 공간", deletion)
         self.assertIn("본인 확인", deletion)
