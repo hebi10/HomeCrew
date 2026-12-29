@@ -428,6 +428,7 @@ fun HomeCrewMainScreens(
                     },
                     onBack = ::requestFormBack,
                     error = formError,
+                    saving = saveState is EditorSaveState.Saving,
                     baseline = workloadBaseline(chores, draft, currentDate)
                 )
             }

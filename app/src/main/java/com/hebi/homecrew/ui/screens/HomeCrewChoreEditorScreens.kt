@@ -3,44 +3,63 @@ package com.hebi.homecrew.ui.screens
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hebi.homecrew.ui.components.HomeCrewFilterChip
 import com.hebi.homecrew.ui.components.HomeCrewPrimaryButton
 import com.hebi.homecrew.ui.components.HomeCrewSecondaryButton
@@ -60,40 +79,95 @@ internal fun ChoreSubpageLayout(
     onBack: () -> Unit,
     onPrimary: () -> Unit,
     error: String? = null,
+    primaryEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalHomeCrewColors.current
-    Scaffold(
-        containerColor = palette.background,
-        bottomBar = {
-            Column(
-                modifier = Modifier.fillMaxWidth().background(palette.surface)
-                    .navigationBarsPadding().imePadding()
-                    .padding(horizontal = HomeCrewDimensions.screenPadding, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (error != null) {
-                    Text(error, color = palette.error, style = MaterialTheme.typography.bodySmall)
-                }
-                HomeCrewPrimaryButton(
-                    text = primaryLabel,
-                    onClick = onPrimary,
-                    modifier = Modifier.fillMaxWidth()
+    val scrollState = rememberScrollState()
+    val footer: @Composable () -> Unit = {
+        HomeCrewActionBar {
+            if (error != null) {
+                Text(
+                    error, color = palette.error, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
+            HomeCrewPrimaryButton(
+                text = primaryLabel, onClick = onPrimary,
+                enabled = primaryEnabled, modifier = Modifier.fillMaxWidth()
+            )
         }
-    ) { insets ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(insets)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = HomeCrewDimensions.screenPadding, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space16)
-        ) {
-            ScreenHeader(title = title, subtitle = subtitle) {
-                TextButton(onClick = onBack) { Text("뒤로") }
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(palette.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+    ) {
+        // Keep the form's composition and scroll position when the keyboard changes the viewport.
+        val sticky = maxHeight >= 280.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = HomeCrewDimensions.screenPadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space16)
+                ) {
+                    ScreenHeader(title = title, subtitle = subtitle, onBack = onBack)
+                    content()
+                }
+                if (!sticky) footer()
             }
-            content()
+            if (sticky) footer()
         }
+    }
+}
+
+@Composable
+private fun EditorSettingRow(
+    title: String,
+    value: String? = null,
+    description: String,
+    onClick: () -> Unit,
+    enabled: Boolean
+) {
+    val palette = LocalHomeCrewColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.taskRowMinHeight)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = description
+                stateDescription = value ?: title
+            }
+            .padding(horizontal = HomeCrewDimensions.space16, vertical = HomeCrewDimensions.space12),
+        horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                title,
+                style = if (value == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium
+            )
+            if (value != null) {
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = palette.muted)
+            }
+        }
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = palette.muted)
+    }
+}
+
+@Composable
+private fun EditorChoice(label: String, selected: Boolean, modifier: Modifier) {
+    val palette = LocalHomeCrewColors.current
+    Box(
+        modifier = modifier.background(if (selected) palette.ink else palette.surface)
+            .sizeIn(minWidth = HomeCrewDimensions.touchTarget, minHeight = HomeCrewDimensions.touchTarget)
+            .padding(vertical = HomeCrewDimensions.space8),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) palette.surface else palette.ink,
+            style = MaterialTheme.typography.bodyLarge
+        )
     }
 }
 
@@ -108,27 +182,56 @@ fun HomeCrewChoreFormScreen(
     onSave: () -> Unit,
     onBack: () -> Unit,
     error: String?,
-    baseline: Map<String, Int> = emptyMap()
+    baseline: Map<String, Int> = emptyMap(),
+    saving: Boolean = false
 ) {
     val context = LocalContext.current
     val palette = LocalHomeCrewColors.current
-    val preview = upcomingEditorOccurrences(draft, today, baseline)
+    val assignment = draft.assignment.copy(members = orderedParticipants(draft.assignment.members, members))
+    val preview = upcomingEditorOccurrences(draft, today, baseline, assignment)
+    val nameTarget = remember { BringIntoViewRequester() }
+    val descriptionTarget = remember { BringIntoViewRequester() }
+    val nameError = error?.takeIf { draft.name.trim().length !in 1..40 }
+    val descriptionError = error?.takeIf { nameError == null && draft.description.length > 300 }
+    var attempts by remember { mutableIntStateOf(0) }
+    LaunchedEffect(error, attempts) {
+        when {
+            nameError != null -> nameTarget.bringIntoView()
+            descriptionError != null -> descriptionTarget.bringIntoView()
+            else -> Unit
+        }
+    }
     ChoreSubpageLayout(
         title = if (draft.editingId == null) "집안일 추가" else "집안일 수정",
         subtitle = if (draft.repeatEnded) "반복 종료 · 기존 일정과 기록은 유지됩니다."
         else "내용을 입력하고 반복·담당 방식을 설정하세요.",
-        primaryLabel = "집안일 저장",
+        primaryLabel = if (saving) "저장 중…" else "집안일 저장",
+        primaryEnabled = !saving,
         onBack = onBack,
-        onPrimary = onSave,
-        error = error
+        onPrimary = {
+            attempts++
+            onSave()
+        },
+        error = error?.takeIf { nameError == null && descriptionError == null }
     ) {
-        HomeCrewTextField(
-            label = "집안일 이름 *",
-            value = draft.name,
-            onValueChange = { onChange(draft.copy(name = it)) },
-            placeholder = "예: 설거지",
-            isError = error?.contains("이름") == true
-        )
+        Column(
+            modifier = Modifier.bringIntoViewRequester(nameTarget),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            HomeCrewTextField(
+                label = "집안일 이름 *",
+                value = draft.name,
+                onValueChange = { if (!saving) onChange(draft.copy(name = it)) },
+                placeholder = "예: 설거지",
+                isError = nameError != null
+            )
+            if (nameError != null) {
+                Text(
+                    nameError, color = palette.error, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("카테고리 · 좌우로 밀어 선택", style = MaterialTheme.typography.labelLarge)
             Row(
@@ -139,7 +242,7 @@ fun HomeCrewChoreFormScreen(
                     HomeCrewFilterChip(
                         label = category,
                         selected = category == draft.category,
-                        onClick = { onChange(draft.copy(category = category)) }
+                        onClick = { if (!saving) onChange(draft.copy(category = category)) }
                     )
                 }
             }
@@ -150,8 +253,12 @@ fun HomeCrewChoreFormScreen(
             label = { Text("설명 (선택)") },
             minLines = 3,
             maxLines = 5,
-            modifier = Modifier.fillMaxWidth(),
-            supportingText = { Text("${draft.description.length}/300자") },
+            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(descriptionTarget),
+            readOnly = saving,
+            shape = MaterialTheme.shapes.small,
+            supportingText = {
+                Text(descriptionError ?: "${draft.description.length}/300자")
+            },
             isError = draft.description.length > 300
         )
         if (draft.repeatEnded) {
@@ -164,83 +271,81 @@ fun HomeCrewChoreFormScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("예상 업무량", style = MaterialTheme.typography.labelLarge)
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
             ) {
                 (1..5).forEach { point ->
-                    HomeCrewFilterChip(
-                        label = "$point",
-                        selected = draft.points == point,
-                        onClick = { onChange(draft.copy(points = point)) }
+                    val active = draft.points == point
+                    EditorChoice(
+                        label = point.toString(),
+                        selected = active,
+                        modifier = Modifier.clip(MaterialTheme.shapes.small)
+                            .selectable(
+                                selected = active, enabled = !saving, role = Role.RadioButton,
+                                onClick = { onChange(draft.copy(points = point)) }
+                            )
                     )
                 }
             }
             Text(
-                "업무량은 1~5점으로 표기하며 실제 걸리는 시간을 뜻하지 않습니다.",
+                "시간과 관계없이 일의 크기를 1~5점으로 정해요.",
                 style = MaterialTheme.typography.bodySmall, color = palette.muted
             )
         }
-        BorderedSection {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("담당 방식", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${draft.assignment.mode.label} · ${draft.assignment.members.joinToString(" · ")}",
-                    style = MaterialTheme.typography.bodyMedium
+        Surface(shape = MaterialTheme.shapes.medium, color = palette.surface) {
+            Column {
+                val participants = when {
+                    assignment.members.isEmpty() -> "선택 필요"
+                    assignment.mode == ChoreAssignmentMode.FIXED -> assignment.members.first()
+                    else -> "${assignment.members.size}명"
+                }
+                EditorSettingRow(
+                    "담당 방식", "${assignment.mode.label} · $participants", "담당 방식 설정 열기",
+                    onClick = onAssignment, enabled = !saving
                 )
-                HomeCrewSecondaryButton(
-                    text = "담당 방식 설정",
-                    onClick = onAssignment,
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = "담당 방식 설정 열기"
-                    }
-                )
-            }
-        }
-        BorderedSection {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("반복", style = MaterialTheme.typography.titleMedium)
-                Text(repeatDescription(draft.repeat), style = MaterialTheme.typography.bodyMedium)
-                HomeCrewSecondaryButton(
-                    text = "반복 설정",
-                    onClick = onRepeat,
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = "반복 설정 열기"
-                    }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.border)
+                EditorSettingRow(
+                    "반복", repeatDescription(draft.repeat), "반복 설정 열기",
+                    onClick = onRepeat, enabled = !saving
                 )
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("시작일 · 예정 시간", style = MaterialTheme.typography.titleMedium)
-            HomeCrewSecondaryButton(
-                text = "시작일: ${draft.startDate}",
-                onClick = {
-                    val start = draft.startDate
-                    DatePickerDialog(
-                        context,
-                        { _, year, month, day ->
-                            onChange(draft.copy(startDate = LocalDate.of(year, month + 1, day)))
-                        },
-                        start.year, start.monthValue - 1, start.dayOfMonth
-                    ).show()
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            HomeCrewSecondaryButton(
-                text = "예정 시간: ${draft.time}",
-                onClick = {
-                    val components = draft.time.split(":")
-                    val hour = components.getOrNull(0)?.toIntOrNull() ?: 20
-                    val minute = components.getOrNull(1)?.toIntOrNull() ?: 0
-                    TimePickerDialog(
-                        context,
-                        { _, h, m ->
-                            onChange(draft.copy(time = String.format(Locale.US, "%02d:%02d", h, m)))
-                        },
-                        hour, minute, true
-                    ).show()
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
+        Surface(shape = MaterialTheme.shapes.medium, color = palette.surface) {
+            Column {
+                EditorSettingRow(
+                    title = "시작일: ${draft.startDate}",
+                    description = "시작일 변경",
+                    enabled = !saving,
+                    onClick = {
+                        val start = draft.startDate
+                        DatePickerDialog(
+                            context,
+                            { _, year, month, day ->
+                                onChange(draft.copy(startDate = LocalDate.of(year, month + 1, day)))
+                            },
+                            start.year, start.monthValue - 1, start.dayOfMonth
+                        ).show()
+                    }
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.border)
+                EditorSettingRow(
+                    title = "예정 시간: ${draft.time}",
+                    description = "예정 시간 변경",
+                    enabled = !saving,
+                    onClick = {
+                        val components = draft.time.split(":")
+                        val hour = components.getOrNull(0)?.toIntOrNull() ?: 20
+                        val minute = components.getOrNull(1)?.toIntOrNull() ?: 0
+                        TimePickerDialog(
+                            context,
+                            { _, h, m ->
+                                onChange(draft.copy(time = String.format(Locale.US, "%02d:%02d", h, m)))
+                            },
+                            hour, minute, true
+                        ).show()
+                    }
+                )
+            }
         }
         BorderedSection {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -254,7 +359,7 @@ fun HomeCrewChoreFormScreen(
                 } else {
                     preview.forEach { occurrence ->
                         Text(
-                            "${occurrence.date} · ${occurrence.time} · ${occurrence.owner}",
+                            "${occurrence.date} (${choreDayName(occurrence.date.dayOfWeek)}) · ${occurrence.time} · ${occurrence.owner}",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -281,17 +386,17 @@ fun HomeCrewRepeatScreen(
     var mode by rememberSaveable { mutableStateOf(initial.mode.name) }
     var days by rememberSaveable { mutableStateOf(initial.weekdays.map { it.name }) }
     var interval by rememberSaveable { mutableIntStateOf(initial.intervalDays) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
     val frequency = ChoreRepeatMode.valueOf(mode)
+    val usesWeekdays = frequency == ChoreRepeatMode.WEEKLY || frequency == ChoreRepeatMode.BIWEEKLY
+    val missingDays = usesWeekdays && days.isEmpty()
     val rule = ChoreRepeat(frequency, days.map(DayOfWeek::valueOf).toSet(), interval)
     val preview = repeatPreviewDates(startDate, today, rule)
 
     fun selectRepeatMode(option: ChoreRepeatMode) {
         mode = option.name
-        error = null
-        if (option in setOf(ChoreRepeatMode.WEEKLY, ChoreRepeatMode.BIWEEKLY)
-            && days.isEmpty()
-        ) days = listOf(startDate.dayOfWeek.name)
+        if (days.isEmpty() && (option == ChoreRepeatMode.WEEKLY || option == ChoreRepeatMode.BIWEEKLY)) {
+            days = listOf(startDate.dayOfWeek.name)
+        }
     }
 
     ChoreSubpageLayout(
@@ -299,58 +404,82 @@ fun HomeCrewRepeatScreen(
         subtitle = "빈도와 요일을 선택하고 다음 일정을 확인하세요.",
         primaryLabel = "반복 설정 적용",
         onBack = onBack,
-        onPrimary = {
-            if (frequency in setOf(ChoreRepeatMode.WEEKLY, ChoreRepeatMode.BIWEEKLY) && days.isEmpty()) {
-                error = "반복할 요일을 하나 이상 선택해 주세요."
-            } else {
-                error = null
-                onApply(rule)
-            }
-        },
-        error = error
+        onPrimary = { if (!missingDays) onApply(rule) },
+        primaryEnabled = !missingDays,
+        error = if (missingDays) "반복할 요일을 하나 이상 선택해 주세요." else null
     ) {
-        ChoreRepeatMode.entries.forEach { option ->
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = HomeCrewDimensions.touchTarget)
-                    .selectable(
-                        selected = frequency == option,
-                        onClick = { selectRepeatMode(option) },
-                        role = Role.RadioButton
-                    )
-                    .semantics {
-                        contentDescription = if (frequency == option) {
-                            "선택됨: 반복 방식 ${option.label}"
-                        } else {
-                            "반복 방식: ${option.label}"
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val gap = HomeCrewDimensions.space8
+            val labelWidth = with(LocalDensity.current) { 88.sp.toDp() }
+            val columns = if (maxWidth >= (labelWidth + 48.dp) * 2 + gap) 2 else 1
+            Column(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                ChoreRepeatMode.entries.chunked(columns).forEach { options ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        options.forEach { option ->
+                            val active = frequency == option
+                            Row(
+                                modifier = Modifier.weight(1f)
+                                    .heightIn(min = HomeCrewDimensions.buttonHeight)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .background(if (active) palette.ink else palette.surface)
+                                    .selectable(
+                                        selected = active,
+                                        onClick = { selectRepeatMode(option) },
+                                        role = Role.RadioButton
+                                    )
+                                    .semantics {
+                                        contentDescription = if (active) "선택됨: 반복 방식 ${option.label}"
+                                        else "반복 방식: ${option.label}"
+                                    }
+                                    .padding(HomeCrewDimensions.space8),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
+                            ) {
+                                RadioButton(
+                                    selected = active,
+                                    onClick = null,
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = palette.surface,
+                                        unselectedColor = palette.muted
+                                    )
+                                )
+                                Text(
+                                    option.label, style = MaterialTheme.typography.bodyLarge,
+                                    color = if (active) palette.surface else palette.ink
+                                )
+                            }
                         }
                     }
-                    .background(if (frequency == option) palette.subtle else palette.surface, RoundedCornerShape(4.dp))
-                    .border(1.dp, if (frequency == option) palette.ink else palette.border, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
-            ) {
-                RadioButton(selected = frequency == option, onClick = null)
-                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                }
             }
         }
-        if (frequency in setOf(ChoreRepeatMode.WEEKLY, ChoreRepeatMode.BIWEEKLY)) {
+        if (usesWeekdays) {
             Text("반복 요일", style = MaterialTheme.typography.titleMedium)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8),
-                verticalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
-            ) {
-                choreWeekdays.forEach { day ->
-                    HomeCrewFilterChip(
-                        label = choreDayName(day),
-                        selected = day.name in days,
-                        onClick = {
-                            days = if (day.name in days) days - day.name else days + day.name
-                            error = null
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val gap = HomeCrewDimensions.space8
+                val columns = if (maxWidth >= HomeCrewDimensions.touchTarget * 7 + gap * 6) 7 else 4
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    choreWeekdays.chunked(columns).forEach { group ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            group.forEach { day ->
+                                val active = day.name in days
+                                EditorChoice(
+                                    label = choreDayName(day),
+                                    selected = active,
+                                    modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.small)
+                                        .toggleable(
+                                            value = active, role = Role.Checkbox,
+                                            onValueChange = { checked ->
+                                                days = if (checked) days + day.name else days - day.name
+                                            }
+                                        )
+                                )
+                            }
                         }
-                    )
+                    }
                 }
             }
         }
@@ -359,10 +488,12 @@ fun HomeCrewRepeatScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 HomeCrewSecondaryButton(
                     text = "간격 -",
+                    modifier = Modifier.weight(1f),
                     onClick = { interval = (interval - 1).coerceAtLeast(1) }
                 )
                 HomeCrewSecondaryButton(
                     text = "간격 +",
+                    modifier = Modifier.weight(1f),
                     onClick = { interval = (interval + 1).coerceAtMost(30) }
                 )
             }
@@ -385,12 +516,18 @@ fun HomeCrewRepeatScreen(
                 )
                 if (preview.isEmpty()) {
                     Text(
-                        "오늘부터 62일 이내에 예정된 회차가 없습니다.",
+                        if (missingDays) "요일을 선택하면 다음 일정이 표시됩니다."
+                        else "오늘부터 62일 이내에 예정된 회차가 없습니다.",
                         color = palette.muted,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 } else {
-                    preview.forEach { Text(it.toString(), style = MaterialTheme.typography.bodyMedium) }
+                    preview.forEach { date ->
+                        Text(
+                            "$date (${choreDayName(date.dayOfWeek)})",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
                 }
                 Text(
                     "선택한 시작일을 기준으로 계산한 오늘 이후의 예정 날짜입니다.",
@@ -414,15 +551,19 @@ fun HomeCrewAssignmentScreen(
     val palette = LocalHomeCrewColors.current
     var mode by rememberSaveable { mutableStateOf(draft.assignment.mode.name) }
     var selected by rememberSaveable { mutableStateOf(draft.assignment.members) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
     val choice = ChoreAssignmentMode.valueOf(mode)
     val orderedSelection = orderedParticipants(selected, members)
     val rule = ChoreAssignment(choice, orderedSelection)
     val upcoming = upcomingEditorOccurrences(draft, today, baseline, rule)
+    val fixed = choice == ChoreAssignmentMode.FIXED
+    val error = when {
+        orderedSelection.isEmpty() -> "참여자를 한 명 이상 선택해 주세요."
+        fixed && orderedSelection.size != 1 -> "고정 담당자는 한 명만 선택해 주세요."
+        else -> null
+    }
 
     fun selectAssignmentMode(option: ChoreAssignmentMode) {
         mode = option.name
-        error = null
         if (option == ChoreAssignmentMode.FIXED) {
             val first = orderedParticipants(selected, members).firstOrNull() ?: members.firstOrNull()
             selected = listOfNotNull(first)
@@ -434,46 +575,39 @@ fun HomeCrewAssignmentScreen(
         subtitle = "고정 담당자 또는 구성원 사이의 분담 규칙을 정합니다.",
         primaryLabel = "담당 방식 적용",
         onBack = onBack,
-        onPrimary = {
-            error = if (orderedSelection.isEmpty()) "참여자를 한 명 이상 선택해 주세요."
-                else if (choice == ChoreAssignmentMode.FIXED && orderedSelection.size != 1)
-                    "고정 담당자는 한 명만 선택해 주세요."
-                else null
-            if (error == null) onApply(rule)
-        },
+        onPrimary = { if (error == null) onApply(rule) },
+        primaryEnabled = error == null,
         error = error
     ) {
-        ChoreAssignmentMode.entries.forEach { option ->
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = HomeCrewDimensions.touchTarget)
-                    .selectable(
-                        selected = choice == option,
-                        onClick = { selectAssignmentMode(option) },
-                        role = Role.RadioButton
-                    )
-                    .semantics {
-                        contentDescription = if (choice == option) {
-                            "선택됨: 담당 방식 ${option.label}"
-                        } else {
-                            "담당 방식: ${option.label}"
-                        }
+        Surface(color = palette.surface, shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                ChoreAssignmentMode.entries.forEachIndexed { index, option ->
+                    val active = choice == option
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.border)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.buttonHeight)
+                            .selectable(
+                                selected = active, onClick = { selectAssignmentMode(option) }, role = Role.RadioButton
+                            )
+                            .semantics {
+                                contentDescription = if (active) "선택됨: 담당 방식 ${option.label}"
+                                else "담당 방식: ${option.label}"
+                            }
+                            .padding(horizontal = HomeCrewDimensions.space16, vertical = HomeCrewDimensions.space8),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
+                    ) {
+                        RadioButton(selected = active, onClick = null)
+                        Text(option.label, style = MaterialTheme.typography.bodyLarge)
                     }
-                    .background(if (choice == option) palette.subtle else palette.surface, RoundedCornerShape(4.dp))
-                    .border(1.dp, if (choice == option) palette.ink else palette.border, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space8)
-            ) {
-                RadioButton(selected = choice == option, onClick = null)
-                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                }
             }
         }
         val explanation = when (choice) {
             ChoreAssignmentMode.FIXED -> "선택한 한 명에게 모든 예정 회차를 배정합니다."
             ChoreAssignmentMode.ROUND_ROBIN -> "선택한 구성원의 표시 순서대로 회차마다 돌아가며 배정합니다."
             ChoreAssignmentMode.BALANCED ->
-                "다른 예정 집안일의 업무량을 기준으로 적게 배정된 구성원을 먼저 선택합니다."
+                "오늘부터 7일간 다른 집안일에 배정된 점수가 낮은 사람부터 맡습니다."
         }
         Text(explanation, style = MaterialTheme.typography.bodyMedium, color = palette.muted)
         Text("참여 구성원", style = MaterialTheme.typography.titleMedium)
@@ -484,36 +618,57 @@ fun HomeCrewAssignmentScreen(
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        if (choice == ChoreAssignmentMode.BALANCED && orderedSelection.isNotEmpty()) {
-            Text(
-                "기준 업무량: " + orderedSelection.joinToString(" · ") {
-                    "${it} ${baseline[it] ?: 0}점"
-                },
-                color = palette.muted,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        members.forEach { member ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (choice == ChoreAssignmentMode.FIXED) {
-                    RadioButton(
-                        selected = selected.firstOrNull() == member,
-                        onClick = { selected = listOf(member); error = null }
-                    )
-                } else {
-                    Checkbox(
-                        checked = member in selected,
-                        onCheckedChange = { checked ->
-                            selected = if (checked) selected + member else selected - member
-                            error = null
+        if (members.isNotEmpty()) {
+            Surface(color = palette.surface, shape = MaterialTheme.shapes.medium) {
+                val group = if (fixed) Modifier.selectableGroup() else Modifier
+                Column(group.fillMaxWidth()) {
+                    members.forEachIndexed { index, member ->
+                        val checked = member in orderedSelection
+                        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.border)
+                        val selector = if (fixed) {
+                            Modifier.selectable(
+                                selected = checked,
+                                role = Role.RadioButton,
+                                onClick = { selected = listOf(member) }
+                            )
+                        } else {
+                            Modifier.toggleable(
+                                value = checked, role = Role.Checkbox,
+                                onValueChange = { add ->
+                                    selected = if (add) selected + member else selected - member
+                                }
+                            )
                         }
-                    )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.buttonHeight)
+                                .then(selector)
+                                .padding(horizontal = HomeCrewDimensions.space16, vertical = HomeCrewDimensions.space8),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HomeCrewDimensions.space12)
+                        ) {
+                            if (fixed) RadioButton(selected = checked, onClick = null)
+                            else Checkbox(checked = checked, onCheckedChange = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(member, style = MaterialTheme.typography.bodyLarge)
+                                if (choice == ChoreAssignmentMode.BALANCED) {
+                                    Text(
+                                        "기준 업무량: ${baseline[member] ?: 0}점",
+                                        color = palette.muted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                Text(member, style = MaterialTheme.typography.bodyLarge)
             }
+        }
+        if (!fixed && orderedSelection.size == 1) {
+            Text(
+                "참여자가 한 명이라 모든 회차를 혼자 맡습니다.",
+                color = palette.muted,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
         BorderedSection {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -531,6 +686,7 @@ fun HomeCrewAssignmentScreen(
                     )
                 } else {
                     upcoming.forEachIndexed { index, occurrence ->
+                        if (index > 0) HorizontalDivider(color = palette.border)
                         Text(
                             "${index + 1}회차 · ${occurrence.date} · ${occurrence.owner}",
                             style = MaterialTheme.typography.bodyMedium
@@ -539,10 +695,12 @@ fun HomeCrewAssignmentScreen(
                 }
             }
         }
-        Text(
-            "자동 분담은 이 기기에 저장된 집안일의 예상 업무량을 기준으로 계산합니다.",
-            color = palette.muted, style = MaterialTheme.typography.bodySmall
-        )
+        if (choice == ChoreAssignmentMode.BALANCED) {
+            Text(
+                "업무량은 이 기기에 저장된 집안일의 예상 점수로 계산합니다.",
+                color = palette.muted, style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 

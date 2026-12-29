@@ -125,6 +125,59 @@ class ChoreEditingTest {
     }
 
     @Test
+    fun editorAcceptsLimitsAndRejectsValuesJustOutsideThem() {
+        val value = draft().copy(name = "  " + "일".repeat(40) + " ", description = "일".repeat(300))
+        assertEquals(6, choreCategories.size)
+        choreCategories.forEach { category ->
+            assertNull(validationError(value.copy(category = category), members))
+        }
+        assertNotNull(validationError(value.copy(name = "일".repeat(41)), members))
+        assertNotNull(validationError(value.copy(description = "일".repeat(301)), members))
+        for (points in 0..6) {
+            assertEquals(points in 1..5, validationError(value.copy(points = points), members) == null)
+        }
+        for (days in listOf(0, 1, 30, 31)) {
+            val custom = ChoreRepeat(ChoreRepeatMode.CUSTOM, intervalDays = days)
+            assertEquals(days in 1..30, validationError(value.copy(repeat = custom), members) == null)
+        }
+    }
+
+    @Test
+    fun weekendAndBalancedPreviewsMatchTheFirstThreeSavedOccurrences() {
+        val saturday = LocalDate.of(2026, 12, 12)
+        val weekend = ChoreRepeat(ChoreRepeatMode.WEEKLY, setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY))
+        assertEquals(
+            listOf(saturday, saturday.plusDays(1), saturday.plusDays(7)),
+            repeatPreviewDates(saturday, saturday, weekend)
+        )
+
+        val model = DemoChoreViewModel()
+        model.configureHousehold(HouseholdSetup("우리 집", members, "나", emptyList()))
+        // One 2-point chore for the first member and two 4-point chores for the second.
+        listOf("나" to 2, "지민" to 4, "지민" to 4).forEachIndexed { index, (owner, points) ->
+            model.openEditor(null, members)
+            model.editDraft {
+                it.copy(name = "기존 집안일 $index", points = points, assignment = ChoreAssignment(members = listOf(owner)))
+            }
+            assertNotNull(model.saveEditor(members))
+        }
+        model.openEditor(null, members)
+        model.editDraft {
+            it.copy(
+                name = "주말 설거지", points = 4, repeat = weekend,
+                assignment = ChoreAssignment(ChoreAssignmentMode.BALANCED, members.take(2))
+            )
+        }
+        val value = requireNotNull(model.editor.value)
+        val baseline = workloadBaseline(model.chores.value, value, model.today)
+        val preview = upcomingEditorOccurrences(value, model.today, baseline)
+        assertEquals(listOf("나", "나", "지민"), preview.map { it.owner })
+        val id = requireNotNull(model.saveEditor(members))
+        val saved = model.chores.value.filter { it.definition.id == id }.take(3)
+        assertEquals(preview, saved.map { EditorOccurrencePreview(it.date, it.definition.time, it.definition.owner) })
+    }
+
+    @Test
     fun roundRobinUsesDisplayedMemberOrderNotCheckboxClickOrder() {
         val selectedByClick = listOf("민수", "지민")
         val ordered = orderedParticipants(selectedByClick, members)
