@@ -48,6 +48,11 @@ jobs:
       VERSION_CODE: ${{ inputs.version_code }}
       BUILD_WORKFLOW: 'play-internal.yml'
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - name: Gate release batch, main SHA and required CI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,6 +91,10 @@ jobs:
           print("KST batch:",batch)
           print("This job requests a downstream signed AAB build. Play will not be changed by this job.")
           PY
+      - name: Verify Firebase unit, rules and shared household evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ops09/household_proof.py
       - name: Dispatch existing signed AAB build-only mode
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,6 +118,7 @@ jobs:
           from pathlib import Path
           from zoneinfo import ZoneInfo
           data={"schema":"ops03-build-request-v1","repo":os.environ["GITHUB_REPOSITORY"],"main_sha":os.environ["EXPECTED_MAIN_SHA"],"batch_id":os.environ["BATCH_ID"],"builder_workflow":os.environ["BUILD_WORKFLOW"],"request_run_id":os.environ["GITHUB_RUN_ID"],"requested_at_kst":datetime.now(ZoneInfo("Asia/Seoul")).isoformat(),"status":"dispatched_unverified","aab_built":False,"play_uploaded":False,"version_code_request":os.environ["VERSION_CODE"],"release_tag_request":os.environ["RELEASE_TAG"]}
+          data["household_qa"]=json.loads(Path("household-proof.json").read_text())
           data["builder_run_id"]=int(os.environ["BUILDER_RUN_ID"])
           Path("ops03/request.json").write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
           PY
