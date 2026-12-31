@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: homecrew-android-${{ github.ref }}
-  cancel-in-progress: true
+  group: homecrew-android-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -42,7 +42,15 @@ jobs:
       - name: Verify UI evidence collector
         run: python3 -m unittest discover -s scripts/ui_qa -p 'test_*.py'
       - name: Unit tests, lint and debug build
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --stacktrace
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --stacktrace \
+            --build-cache --init-script .github/scripts/qa-compile-cache.gradle
+      - name: Share only verified main compilation with the five-device QA
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/homecrew-compiled
+          key: hc-compile-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
       - name: Upload verification reports and debug APK
         if: always()
         uses: actions/upload-artifact@v4
