@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hebi.homecrew.data.cloud.HomeCrewCloudInvite
 import com.hebi.homecrew.data.cloud.HomeCrewSharedHouseholdGateway
 import com.hebi.homecrew.data.cloud.SharedHouseholdSummary
@@ -81,6 +85,7 @@ private fun SharedHouseholdsContent(
     var households by remember { mutableStateOf<List<SharedHouseholdSummary>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var refreshRequested by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
     var requestId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
@@ -112,6 +117,9 @@ private fun SharedHouseholdsContent(
         incoming = emptyList()
         joinCode = ""
         page = next
+        if (next == SharedSpacePage.LIST && outgoing.any { it.status == SharedInviteStatus.PENDING }) {
+            refreshRequested = true
+        }
     }
     fun goBack() {
         if (busy) return
@@ -129,6 +137,7 @@ private fun SharedHouseholdsContent(
     }
 
     suspend fun refresh() {
+        val previousRequests = outgoing
         loaded = false
         households = emptyList()
         invitation = null
@@ -137,6 +146,14 @@ private fun SharedHouseholdsContent(
         households = gateway.list()
         loaded = true
         outgoing = gateway.invitations()
+        // Expired requests disappear on the server. A missing ticket or matching name
+        // never proves membership. Only gateway.list() supplies openable spaces.
+        if (previousRequests.any { old ->
+                old.status == SharedInviteStatus.PENDING && old.expiresAtMs <= System.currentTimeMillis() &&
+                    outgoing.none { it.requestId == old.requestId }
+            }) {
+            message = "기한이 지난 요청이 목록에서 사라졌습니다. 참여할 공동 공간이 보이지 않으면 새 초대 코드를 요청해 주세요."
+        }
         if (page == SharedSpacePage.INVITE) {
             val ownerId = households.firstOrNull { it.id == detailId && it.isOwner }?.id
             if (ownerId != null) incoming = gateway.invitations(ownerId)
@@ -167,6 +184,14 @@ private fun SharedHouseholdsContent(
             } finally {
                 busy = false
             }
+        }
+    }
+
+    fun openHousehold(home: SharedHouseholdSummary) {
+        if (!loaded || busy || refreshRequested || selectedHome != null || home !in households) return
+        if (onSelectHousehold == null) selectedHome = home else {
+            busy = true
+            onSelectHousehold(home)
         }
     }
 
@@ -218,6 +243,33 @@ private fun SharedHouseholdsContent(
         return
     }
 
+    // The observer receives an initial RESUME too. Only a real return needs a second read.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        var paused = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> paused = true
+                Lifecycle.Event.ON_RESUME -> if (paused) {
+                    paused = false
+                    refreshRequested = true
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(refreshRequested, busy, review) {
+        if (refreshRequested && !busy && review == null) {
+            refreshRequested = false
+            if (page == SharedSpacePage.LIST ||
+                (page == SharedSpacePage.INVITE && detailId == null && preview == null)) {
+                runAction { refresh() }
+            }
+        }
+    }
+
     val validName = runCatching { normalizeCloudHouseholdName(name) }.getOrNull()
     val validCode = friendInviteCode(joinCode)
     val validNickname = runCatching { normalizeSharedMemberName(nickname) }.getOrNull()
@@ -262,7 +314,9 @@ private fun SharedHouseholdsContent(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text("내 공동 공간", style = MaterialTheme.typography.titleMedium)
-                                TextButton(onClick = { runAction { refresh() } }, enabled = !busy) { Text("새로고침") }
+                                TextButton(onClick = { runAction { refresh() } }, enabled = !busy) {
+                                    Text(if (outgoing.any { it.status == SharedInviteStatus.PENDING }) "승인 결과 다시 확인" else "새로고침")
+                                }
                             }
                             if (loaded && households.isEmpty()) Text("참여 중인 공동 공간이 없습니다.")
                             if (!loaded && !busy) Text("공동 공간을 확인하려면 새로고침해 주세요.")
@@ -286,6 +340,15 @@ private fun SharedHouseholdsContent(
                                             Text("›")
                                         }
                                     }
+                                    if (!home.isOwner) {
+                                        TextButton(
+                                            enabled = loaded && !busy,
+                                            onClick = { openHousehold(home) },
+                                            modifier = Modifier.fillMaxWidth()
+                                                .heightIn(min = HomeCrewDimensions.touchTarget)
+                                                .semantics { contentDescription = "${home.name} 공동 공간 열기" }
+                                        ) { Text("공동 공간 열기") }
+                                    }
                                 }
                             }
                             Button(enabled = loaded && !busy, onClick = { openPage(SharedSpacePage.CREATE) },
@@ -307,7 +370,7 @@ private fun SharedHouseholdsContent(
                                     style = MaterialTheme.typography.bodySmall, color = palette.muted)
                                 BorderedSection {
                                     TextButton(enabled = !busy, onClick = {
-                                        if (onSelectHousehold == null) selectedHome = detail else onSelectHousehold(detail)
+                                        openHousehold(detail)
                                     },
                                         modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
                                         Text("공동 집안일 보기")
@@ -325,7 +388,7 @@ private fun SharedHouseholdsContent(
                                             var newName by remember(detail.id, detail.name) { mutableStateOf(detail.name) }
                                             OutlinedTextField(value = newName, enabled = !busy, singleLine = true,
                                                 onValueChange = { if (it.length <= 80) newName = it },
-                                                label = { Text("공동 집 이름") }, modifier = Modifier.fillMaxWidth())
+                                                label = { Text("공동 공간 이름") }, modifier = Modifier.fillMaxWidth())
                                             TextButton(enabled = !busy && newName.isNotBlank() && newName.trim() != detail.name,
                                                 onClick = {
                                                     runAction {
@@ -457,7 +520,7 @@ private fun SharedHouseholdsContent(
                                 } else {
                                     Text(target.name, style = MaterialTheme.typography.titleLarge)
                                     Text("만료 ${inviteTime(target.expiresAtMs)}", style = MaterialTheme.typography.bodySmall)
-                                    Text("집 소유자에게 내 별명을 보냅니다. 승인 후에만 서로의 집안일과 완료 기록을 볼 수 있어요.",
+                                    Text("공동 공간 소유자에게 내 별명을 보냅니다. 승인 후에만 서로의 집안일과 완료 기록을 볼 수 있어요.",
                                         style = MaterialTheme.typography.bodySmall, color = palette.muted)
                                     InviteNickname(nickname, !busy) { nickname = it }
                                     Button(enabled = !busy && loaded && validCode != null && validNickname != null, onClick = {
@@ -470,7 +533,7 @@ private fun SharedHouseholdsContent(
                                             preview = null
                                             page = SharedSpacePage.LIST
                                             refresh()
-                                            message = "참여 요청을 보냈습니다. 승인 결과는 새로고침으로 확인하세요."
+                                            message = "참여 요청을 보냈습니다. 앱으로 돌아오면 승인 결과를 다시 확인합니다."
                                         }
                                     }, modifier = Modifier.fillMaxWidth().heightIn(min = HomeCrewDimensions.touchTarget)) {
                                         Text("참여 요청 보내기")
@@ -511,8 +574,8 @@ private fun InviteReviews(
                 val label = when (ticket.status) {
                     SharedInviteStatus.ACTIVE -> "참여 요청 전"
                     SharedInviteStatus.PENDING -> if (owner) "참여 요청" else "승인 대기 중"
-                    SharedInviteStatus.REJECTED -> "집 소유자가 요청을 거절했어요."
-                    SharedInviteStatus.REVOKED -> "집 소유자가 초대를 취소했어요."
+                    SharedInviteStatus.REJECTED -> "공동 공간 소유자가 요청을 거절했어요. 다시 참여하려면 새 초대 코드를 요청해 주세요."
+                    SharedInviteStatus.REVOKED -> "공동 공간 소유자가 초대를 취소했어요. 새 초대 코드를 요청해 주세요."
                 }
                 Text(label)
                 if (ticket.status == SharedInviteStatus.PENDING || ticket.status == SharedInviteStatus.ACTIVE) {
