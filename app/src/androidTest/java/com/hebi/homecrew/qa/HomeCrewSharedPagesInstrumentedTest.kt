@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -174,10 +175,16 @@ class HomeCrewSharedPagesInstrumentedTest {
     @Test
     fun sharedSpaceNavigationAndOwnerGate() {
         val gateway = FakeGateway()
+        val opened = CopyOnWriteArrayList<String>()
+        var useWorkspace by mutableStateOf(false)
+        val selectHousehold: (SharedHouseholdSummary) -> Unit = { opened.add(it.id) }
         activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 HomeCrewTheme(darkTheme = false) {
-                    HomeCrewSharedHouseholdsDialog(gateway, "qa-owner") {}
+                    HomeCrewSharedHouseholdsDialog(
+                        gateway, "qa-owner",
+                        onSelectHousehold = if (useWorkspace) selectHousehold else null
+                    ) {}
                 }
             }
         }
@@ -241,6 +248,8 @@ class HomeCrewSharedPagesInstrumentedTest {
         find("QA 생성 공간", scroll = true)
         find("친구·가족 초대", scroll = true)
         tap("뒤로")
+        // The standalone owner panel includes migration. Only workspace entry accepts a selection callback.
+        compose.runOnIdle { useWorkspace = true }
         tap("초대 코드로 참여하기", scroll = true)
         find("공동 공간 초대·참여")
         compose.onNodeWithText("초대 코드 발급").assertDoesNotExist()
@@ -253,11 +262,22 @@ class HomeCrewSharedPagesInstrumentedTest {
         find("승인 대기 중", scroll = true)
         find("요청 취소", scroll = true)
         compose.onNodeWithText("공동 집안일 보기").assertDoesNotExist()
-        compose.runOnIdle { gateway.approveAsOwner() }
+        compose.onNode(hasContentDescription("QA 새 참여 공간 공동 공간 열기")).assertDoesNotExist()
+        tap("승인 결과 다시 확인", scroll = true)
+        find("승인 대기 중", scroll = true)
+        activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        activityRule.scenario.onActivity { gateway.approveAsOwner() }
+        activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        find("QA 새 참여 공간 공동 공간 열기", scroll = true)
+        compose.onNodeWithText("승인 대기 중").assertDoesNotExist()
+        assertTrue(opened.isEmpty())
         tap("새로고침", scroll = true)
         tap("공동 공간: QA 새 참여 공간", scroll = true)
         find("공동 집안일 보기", scroll = true)
         compose.onNodeWithText("친구·가족 초대").assertDoesNotExist()
+        tap("뒤로")
+        tap("QA 새 참여 공간 공동 공간 열기", scroll = true)
+        assertEquals(listOf("house-joined"), opened.toList())
         assertEquals(listOf("invite:house-owner", "create:QA 생성 공간", "preview", "request"), gateway.calls.toList())
     }
 }
