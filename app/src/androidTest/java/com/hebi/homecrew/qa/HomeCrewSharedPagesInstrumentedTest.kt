@@ -176,12 +176,15 @@ class HomeCrewSharedPagesInstrumentedTest {
     fun sharedSpaceNavigationAndOwnerGate() {
         val gateway = FakeGateway()
         val opened = CopyOnWriteArrayList<String>()
+        var useWorkspace by mutableStateOf(false)
+        val selectHousehold: (SharedHouseholdSummary) -> Unit = { opened.add(it.id) }
         activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 HomeCrewTheme(darkTheme = false) {
-                    HomeCrewSharedHouseholdsDialog(gateway, "qa-owner", onSelectHousehold = {
-                        opened.add(it.id)
-                    }) {}
+                    HomeCrewSharedHouseholdsDialog(
+                        gateway, "qa-owner",
+                        onSelectHousehold = if (useWorkspace) selectHousehold else null
+                    ) {}
                 }
             }
         }
@@ -245,6 +248,8 @@ class HomeCrewSharedPagesInstrumentedTest {
         find("QA 생성 공간", scroll = true)
         find("친구·가족 초대", scroll = true)
         tap("뒤로")
+        // The standalone owner panel includes migration. Only workspace entry accepts a selection callback.
+        compose.runOnIdle { useWorkspace = true }
         tap("초대 코드로 참여하기", scroll = true)
         find("공동 공간 초대·참여")
         compose.onNodeWithText("초대 코드 발급").assertDoesNotExist()
