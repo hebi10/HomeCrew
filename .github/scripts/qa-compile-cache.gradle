@@ -1,0 +1,13 @@
+// Limit reuse to compiled intermediates. Never cache test results, APKs or Firebase configuration.
+settingsEvaluated { settings ->
+    settings.buildCache.local {
+        directory = new File(System.getenv('RUNNER_TEMP'), 'homecrew-compiled')
+    }
+}
+gradle.beforeProject { project ->
+    project.tasks.configureEach { task ->
+        if (!(task.name ==~ /compileDebug(AndroidTest)?(Kotlin|JavaWithJavac)|dexBuilderDebug(AndroidTest)?|mergeExtDexDebug(AndroidTest)?/)) {
+            task.outputs.doNotCacheIf('Only share Android debug compilation and dexing') { true }
+        }
+    }
+}

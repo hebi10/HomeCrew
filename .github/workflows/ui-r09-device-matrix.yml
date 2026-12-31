@@ -76,12 +76,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+          cache-read-only: true
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - name: Install HomeCrew Firebase configuration
         env:
           HOMECREW_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.HOMECREW_GOOGLE_SERVICES_JSON_BASE64 }}
         run: python3 scripts/configure_firebase.py ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '--required' || '' }}
+      - name: Restore exact-main compilation or build locally on a miss
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/homecrew-compiled
+          key: hc-compile-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
       - name: Enable KVM
         run: |
           if [ ! -e /dev/kvm ]; then

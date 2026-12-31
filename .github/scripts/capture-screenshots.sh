@@ -2,7 +2,11 @@
 set -u
 adb shell cmd uimode night no
 set +e
-./gradlew --no-daemon connectedDebugAndroidTest \
+cache_args=()
+if [[ -n "${HC_UI_QA_DEVICE:-}" && -n "${RUNNER_TEMP:-}" ]]; then
+  cache_args=(--build-cache --init-script .github/scripts/qa-compile-cache.gradle)
+fi
+./gradlew --no-daemon connectedDebugAndroidTest "${cache_args[@]}" \
   -Pandroid.testInstrumentationRunnerArguments.captureDarkTabs=true --stacktrace
 test_exit=$?
 set -e
