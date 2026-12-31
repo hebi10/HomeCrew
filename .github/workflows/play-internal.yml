@@ -72,7 +72,7 @@ jobs:
           test "$OPS01_RELEASE_APPROVED" = true
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Require exact main source and successful build job
@@ -81,6 +81,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLAY_REQUESTED_MODE: ${{ inputs.mode }}
         run: python3 scripts/play/source.py
+      - name: Verify Firebase unit, rules and shared household evidence
+        if: steps.source.outputs.release_mode == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ops09/household_proof.py
 
   gates:
     needs: source

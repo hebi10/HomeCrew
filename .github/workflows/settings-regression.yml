@@ -33,7 +33,7 @@ on:
       - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewLocalBackupTest.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/data/local/HomeCrewQuickCompletionUndoTest.kt'
       - 'app/src/main/java/com/hebi/homecrew/data/local/HomeCrewLocalMemberChanges.kt'
-      - 'app/src/main/java/com/hebi/homecrew/ui/setup/HomeCrewSetupFlow.kt'
+      - 'app/src/main/java/com/hebi/homecrew/ui/setup/**'
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewChoreEditorScreens.kt'
       - 'app/src/main/java/com/hebi/homecrew/ui/screens/HomeCrewSettingsScreen.kt'
       - 'app/src/androidTest/java/com/hebi/homecrew/qa/MainScreensScreenshotTest.kt'
@@ -128,7 +128,10 @@ jobs:
                       "app/src/main/java/com/hebi/homecrew/reminder/HomeCrewChoreReminders.kt"}:
               cases.append({"label": "malformed-backup", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#malformedRulesCannotReplaceLocalData"})
               cases.append({"label": "restore-reminder-cleanup", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#interruptedReminderCleanupRecoversAfterRestore"})
-          if local_backup_test in paths:
+          if (paths & {local_backup_test, local + "HomeCrewLocalBackup.kt", local + "HomeCrewDao.kt",
+                       local + "HomeCrewRoomRepository.kt", local + "HomeCrewLocalMemberChanges.kt",
+                       screens + "HomeCrewLocalDataScreen.kt"} or
+                  any(path.startswith("app/src/main/java/com/hebi/homecrew/ui/setup/") for path in paths)):
               cases.append({"label": "initial-setup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingSetupRecoversAfterHouseholdWriteFails"})
               cases.append({"label": "initial-backup-recovery", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingRestoreRecoversAfterHouseholdWriteFails"})
               cases.append({"label": "legacy-initial-backup", "font": "1.0", "test": "com.hebi.homecrew.data.local.HomeCrewLocalBackupTest#onboardingBackupReadsOlderFilesWithoutDefaultMember"})
@@ -143,7 +146,25 @@ jobs:
           if (prefix + "HomeCrewLocalMemberRecoveryInstrumentedTest.kt" in paths or
               "app/src/main/java/com/hebi/homecrew/data/local/HomeCrewLocalMemberChanges.kt" in paths):
               cases.append({"label": "local-member-recovery", "font": "1.0", "test": "com.hebi.homecrew.qa.HomeCrewLocalMemberRecoveryInstrumentedTest#renameReferencesAndRecoverSettingsAfterInterruptedCommit"})
-          print("cases=" + json.dumps(cases, separators=(",", ":")))
+          # Room recreates its database per method. Shared pages use separate
+          # ActivityScenarioRule instances with local fake state and no backend.
+          # Restart, first-install and restore cases keep separate emulators.
+          grouped = list(cases)
+          for group, pair in (
+              ("room-edits", {"protect-one-time", "preserve-rotation"}),
+              ("shared-page-fixtures", {"shared-pages-fake-gateway", "family-account-entry"}),
+          ):
+              selected = [case for case in cases if case["label"] in pair]
+              if len(selected) != 2:
+                  continue
+              first, second = selected
+              def settings(case):
+                  return {k: v for k, v in case.items() if k not in ("test", "label")}
+              if settings(first) == settings(second):
+                  grouped[grouped.index(first)] = {**first, "label": group,
+                      "test": ",".join(dict.fromkeys([first["test"], second["test"]]))}
+                  grouped.remove(second)
+          print("cases=" + json.dumps(grouped, separators=(",", ":")))
           PY
   targeted:
     needs: scope
@@ -214,16 +235,17 @@ jobs:
           import os
           from pathlib import Path
           from xml.etree import ElementTree
-          classname, method = os.environ["TEST_CASE"].split("#")
-          matches = [
+          rows = [
               case
               for report in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml")
               for case in ElementTree.parse(report).iter("testcase")
-              if case.get("classname") == classname and case.get("name") == method
           ]
-          if not matches or any(child.tag in {"skipped", "failure", "error"} for case in matches for child in case):
-              raise SystemExit("Selected instrumentation test did not pass.")
-          print("Selected regression passed.")
+          for test in os.environ["TEST_CASE"].split(","):
+              classname, method = test.split("#")
+              matches = [row for row in rows if row.get("classname") == classname and row.get("name") == method]
+              if not matches or any(child.tag in {"skipped", "failure", "error"} for case in matches for child in case):
+                  raise SystemExit(f"Selected instrumentation test did not pass: {test}")
+              print(f"Selected regression passed: {test}")
           PY
       - name: Upload regression evidence
         if: always()

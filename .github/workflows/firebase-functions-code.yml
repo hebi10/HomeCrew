@@ -1,15 +1,38 @@
 name: Firebase callable function code QA
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'functions/**'
+      - 'firebase.json'
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
+      - 'tests/firestore.rules.test.mjs'
+      - 'tests/shared-households.emulator.test.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'app/src/**/data/cloud/**'
+      - 'scripts/ops09/household_proof.py'
       - '.github/workflows/firebase-functions-code.yml'
+      - '.github/workflows/firestore-security.yml'
+      - '.github/workflows/shared-household-emulator.yml'
   push:
     branches: [main]
     paths:
       - 'functions/**'
+      - 'firebase.json'
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
+      - 'tests/firestore.rules.test.mjs'
+      - 'tests/shared-households.emulator.test.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'app/src/**/data/cloud/**'
+      - 'scripts/ops09/household_proof.py'
       - '.github/workflows/firebase-functions-code.yml'
+      - '.github/workflows/firestore-security.yml'
+      - '.github/workflows/shared-household-emulator.yml'
 
 permissions:
   contents: read
@@ -25,5 +48,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm --prefix functions install --no-audit --no-fund
+      - run: npm --prefix functions ci --no-audit --no-fund
       - run: npm --prefix functions test
