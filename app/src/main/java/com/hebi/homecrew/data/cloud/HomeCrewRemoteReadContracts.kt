@@ -61,17 +61,29 @@ internal data class RemoteSnapshot(
     val householdName: String? = null
 )
 
+internal data class RemoteOccurrenceWindow(
+    val days: LongRange,
+    val includeOlderUnresolved: Boolean = false
+) {
+    init { require(!days.isEmpty()) }
+
+    fun includes(row: RemoteOccurrence): Boolean =
+        row.scheduledEpochDay in days ||
+            (includeOlderUnresolved && row.scheduledEpochDay < days.first &&
+                !row.completed && !row.skipped && !row.scheduleCancelled)
+}
+
 internal interface RemoteHouseholdReadGateway {
     // Full collection reads remain available for explicit migration checks.
     fun observe(householdId: String): Flow<RemoteSnapshot>
 
-    fun observeRange(householdId: String, fromEpochDay: Long, toEpochDay: Long): Flow<RemoteSnapshot> {
-        require(fromEpochDay <= toEpochDay)
+    fun observeRange(householdId: String, fromEpochDay: Long, toEpochDay: Long): Flow<RemoteSnapshot> =
+        observeWindow(householdId, RemoteOccurrenceWindow(fromEpochDay..toEpochDay))
+
+    fun observeWindow(householdId: String, window: RemoteOccurrenceWindow): Flow<RemoteSnapshot> {
         return observe(householdId).map { current ->
             if (current.mayBeStale) RemoteSnapshot(emptyList(), emptyList(), true)
-            else current.copy(
-                occurrences = current.occurrences.filter { it.scheduledEpochDay in fromEpochDay..toEpochDay }
-            )
+            else current.copy(occurrences = current.occurrences.filter(window::includes))
         }
     }
 }

@@ -1,8 +1,24 @@
 package com.hebi.homecrew.ui.screens
 
 import com.hebi.homecrew.data.cloud.*
+import com.hebi.homecrew.ui.components.HomeTab
 import java.time.LocalDate
 import java.time.DayOfWeek
+
+internal fun sharedBoardWindow(today: LocalDate, tab: HomeTab, selected: LocalDate): RemoteOccurrenceWindow {
+    if (tab == HomeTab.SCHEDULE && selected < today.minusDays(31)) {
+        val first = selected.withDayOfMonth(1).minusDays(7).toEpochDay()
+        return RemoteOccurrenceWindow(first..(first + 48))
+    }
+    return RemoteOccurrenceWindow(
+        today.minusDays(62).toEpochDay()..today.plusDays(62).toEpochDay(),
+        includeOlderUnresolved = true
+    )
+}
+
+internal fun RemoteSnapshot.forBoard(window: RemoteOccurrenceWindow, tab: HomeTab): RemoteSnapshot =
+    if (tab == HomeTab.HOME || tab == HomeTab.CHORES || !window.includeOlderUnresolved) this
+    else copy(occurrences = occurrences.filter { it.scheduledEpochDay in window.days })
 
 /** Only a server-confirmed roster can produce a board. Display labels are never sent as identities. */
 internal class SharedBoard(

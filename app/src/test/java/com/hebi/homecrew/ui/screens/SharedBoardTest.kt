@@ -1,7 +1,12 @@
 package com.hebi.homecrew.ui.screens
 
 import com.hebi.homecrew.data.cloud.*
+import com.hebi.homecrew.ui.components.HomeTab
+import com.hebi.homecrew.ui.model.ChoreStatus
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,6 +16,47 @@ class SharedBoardTest {
     private val task = RemoteOccurrence("t", "c", 20001, "b", true, "a", 3, workloadPoints = 2)
     private val snapshot = RemoteSnapshot(listOf(chore), listOf(task), false,
         listOf(RemoteHouseholdMember("b", true, "나"), RemoteHouseholdMember("a", false, "동생")))
+
+    @Test fun oldWorkSurvivesMidnightAndOpensFromTheOverdueFilter() = runBlocking {
+        val old = task.copy(completed = false, completedByUid = null, workloadPoints = null)
+        val done = task.copy(id = "done", scheduledEpochDay = task.scheduledEpochDay - 1)
+        val source = snapshot.copy(occurrences = listOf(old, done))
+        val gateway = object : RemoteHouseholdReadGateway {
+            override fun observe(householdId: String) = flowOf(source)
+        }
+        val date = LocalDate.ofEpochDay(old.scheduledEpochDay)
+        for (age in listOf(62L, 63L, 365L)) {
+            val today = date.plusDays(age)
+            val window = sharedBoardWindow(today, HomeTab.HOME, date)
+            assertEquals(window, sharedBoardWindow(today, HomeTab.CHORES, date))
+            val active = gateway.observeWindow("home", window).first()
+            val home = sharedBoard(active.forBoard(window, HomeTab.HOME), "b")!!
+            assertEquals(1, overdueCount(home.rows, today))
+            val chores = sharedBoard(active.forBoard(window, HomeTab.CHORES), "b")!!
+            val selection = ChoreListSelection(status = ChoreStatus.OVERDUE.label)
+            val entry = filterChoreList(chores.definitions, chores.rows, today, selection).single()
+            assertEquals(1, entry.overdueCount)
+            assertEquals(old.id, entry.occurrenceForDetails(selection.status))
+            assertEquals(chore.points, entry.overdueOccurrence!!.definition.points)
+        }
+    }
+
+    @Test fun statsAndCalendarStayBoundedAndPastMonthsStillShowCompletedRecords() {
+        val date = LocalDate.ofEpochDay(task.scheduledEpochDay)
+        val today = date.plusDays(180)
+        val active = sharedBoardWindow(today, HomeTab.HOME, today)
+        val old = snapshot.copy(occurrences = listOf(task.copy(completed = false, completedByUid = null)))
+        for (tab in listOf(HomeTab.STATS, HomeTab.SCHEDULE)) {
+            assertEquals(active, sharedBoardWindow(today, tab, today))
+            assertTrue(old.forBoard(active, tab).occurrences.isEmpty())
+        }
+        val history = sharedBoardWindow(today, HomeTab.SCHEDULE, date)
+        assertFalse(history.includeOlderUnresolved)
+        assertEquals(date.withDayOfMonth(1).minusDays(7).toEpochDay(), history.days.first)
+        assertEquals(48L, history.days.last - history.days.first)
+        assertTrue(history.includes(task))
+        assertFalse(history.includes(task.copy(scheduledEpochDay = history.days.first - 1, completed = false)))
+    }
 
     @Test fun staleRevokedAndIncompleteBoardsNeverExposeData() {
         assertNull(sharedBoard(snapshot.copy(mayBeStale = true), "a"))
