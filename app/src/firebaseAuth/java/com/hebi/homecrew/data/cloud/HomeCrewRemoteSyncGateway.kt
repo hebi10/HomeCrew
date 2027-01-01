@@ -2,6 +2,7 @@ package com.hebi.homecrew.data.cloud
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.Filter
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.QuerySnapshot
@@ -31,14 +32,12 @@ internal class HomeCrewRemoteSyncGateway(
     override fun observe(householdId: String): Flow<RemoteSnapshot> =
         observeAuthorized(householdId, null)
 
-    override fun observeRange(
-        householdId: String, fromEpochDay: Long, toEpochDay: Long
-    ): Flow<RemoteSnapshot> {
-        require(fromEpochDay <= toEpochDay)
-        return observeAuthorized(householdId, fromEpochDay..toEpochDay)
-    }
+    override fun observeWindow(householdId: String, window: RemoteOccurrenceWindow): Flow<RemoteSnapshot> =
+        observeAuthorized(householdId, window)
 
-    private fun observeAuthorized(householdId: String, days: LongRange?): Flow<RemoteSnapshot> = flow {
+    private fun observeAuthorized(
+        householdId: String, window: RemoteOccurrenceWindow?
+    ): Flow<RemoteSnapshot> = flow {
         val expectedUid = requireUid()
         requireValidCloudId(householdId)
 
@@ -53,7 +52,7 @@ internal class HomeCrewRemoteSyncGateway(
 
         val homeFlow = observeHousehold(householdId, expectedUid)
         val choreFlow = observeCollection(householdId, "chores", expectedUid)
-        val occurrenceFlow = observeCollection(householdId, "occurrences", expectedUid, days)
+        val occurrenceFlow = observeCollection(householdId, "occurrences", expectedUid, window)
         val memberFlow = observeCollection(householdId, "members", expectedUid)
         val profileFlow = observeCollection(householdId, "memberProfiles", expectedUid)
         emitAll(combine(homeFlow, choreFlow, occurrenceFlow, memberFlow, profileFlow) { home, chores, occurrences, members, profiles ->
@@ -71,7 +70,10 @@ internal class HomeCrewRemoteSyncGateway(
             val legacyPoints = chores.documents.associate { it.id to it.getLong("legacyWorkloadPoints")?.toInt() }
             RemoteSnapshot(
                 chores = chores.documents.map(::decodeChore),
-                occurrences = occurrences.documents.map { decodeOccurrence(it, legacyPoints) },
+                occurrences = occurrences.documents.mapNotNull { doc ->
+                    val row = decodeOccurrence(doc, legacyPoints)
+                    row.takeIf { window == null || window.includes(it) }
+                },
                 mayBeStale = false,
                 members = currentMembers,
                 householdName = home.getString("name")
@@ -491,11 +493,24 @@ internal class HomeCrewRemoteSyncGateway(
         }
     }
 
+    private fun occurrenceFilter(window: RemoteOccurrenceWindow): Filter {
+        val range = Filter.and(
+            Filter.greaterThanOrEqualTo("scheduledEpochDay", window.days.first),
+            Filter.lessThanOrEqualTo("scheduledEpochDay", window.days.last)
+        )
+        if (!window.includeOlderUnresolved) return range
+        // Legacy rows may omit skippedAt or scheduleCancelledAt. Check them after decoding.
+        return Filter.or(range, Filter.and(
+            Filter.lessThan("scheduledEpochDay", window.days.first),
+            Filter.equalTo("completed", false)
+        ))
+    }
+
     private fun observeCollection(
         householdId: String,
         collectionName: String,
         expectedUid: String,
-        days: LongRange? = null
+        window: RemoteOccurrenceWindow? = null
     ): Flow<QuerySnapshot> = callbackFlow {
         val sessionListener = FirebaseAuth.AuthStateListener { current ->
             if (current.currentUser?.uid != expectedUid) {
@@ -511,9 +526,7 @@ internal class HomeCrewRemoteSyncGateway(
 
         val reference = firestore.collection("households").document(householdId)
             .collection(collectionName)
-        val query = if (days == null) reference else reference
-            .whereGreaterThanOrEqualTo("scheduledEpochDay", days.first)
-            .whereLessThanOrEqualTo("scheduledEpochDay", days.last)
+        val query = if (window == null) reference else reference.where(occurrenceFilter(window))
         val registration = query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (auth.currentUser?.uid != expectedUid) {
                 close(IllegalStateException("Cloud session changed during subscription"))

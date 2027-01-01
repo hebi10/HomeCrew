@@ -40,7 +40,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hebi.homecrew.ui.components.HomeCrewEmptyState
 import com.hebi.homecrew.ui.components.HomeCrewProgressCard
-import com.hebi.homecrew.ui.model.ChoreStatus
 import com.hebi.homecrew.ui.theme.HomeCrewDimensions
 import com.hebi.homecrew.ui.theme.HomeCrewTheme
 import com.hebi.homecrew.ui.theme.LocalHomeCrewColors
@@ -82,7 +81,7 @@ fun HomeCrewHomeScreen(
         .sortedBy { it.completed || it.skipped }
     val others = todayChores.filter { it.definition.owner != currentMember }
         .sortedBy { it.completed || it.skipped }
-    val overdueCount = chores.count { demoChoreStatus(it, today) == ChoreStatus.OVERDUE }
+    val overdueCount = overdueCount(chores, today)
     val openSharedSpace = rememberSharedSpaceAction()
     var memberMenuOpen by remember { mutableStateOf(false) }
     PlayUpdateDialog { !memberMenuOpen && canShowPlayUpdate() }

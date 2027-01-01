@@ -64,13 +64,11 @@ internal fun HomeCrewSharedWorkspace(
             delay(30_000)
         }
     }
-    // Page history by month. The active window covers the whole current week and month.
-    val history = tab == HomeTab.SCHEDULE && selected < today.minusDays(31)
-    val from = if (history) selected.withDayOfMonth(1).minusDays(7) else today.minusDays(62)
-    val to = if (history) from.plusDays(48) else today.plusDays(62)
-    key(from, to, retry) {
-        val stream = remember(gateway, home.id) {
-            gateway.observeRange(home.id, from.toEpochDay(), to.toEpochDay())
+    // Keep a single active subscription across tab changes. Only historical pages switch queries.
+    val window = sharedBoardWindow(today, tab, selected)
+    key(gateway, home.id, uid, window, retry) {
+        val stream = remember {
+            gateway.observeWindow(home.id, window)
                 .map<RemoteSnapshot, SharedChorePreviewState> {
                     if (it.mayBeStale) SharedChorePreviewState.Offline else SharedChorePreviewState.Ready(it)
                 }.catch { cause ->
@@ -80,7 +78,9 @@ internal fun HomeCrewSharedWorkspace(
         }
         val state by stream.collectAsState(initial = SharedChorePreviewState.Loading)
         val snap = (state as? SharedChorePreviewState.Ready)?.snapshot
-        val board = remember(snap, uid) { snap?.let { sharedBoard(it, uid) } }
+        val board = remember(snap, tab) {
+            snap?.let { sharedBoard(it.forBoard(window, tab), uid) }
+        }
         if (board == null) {
             val message = when (state) {
                 SharedChorePreviewState.Loading -> "공동 집 접근 권한을 확인하고 있어요."
